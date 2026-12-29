@@ -20,6 +20,24 @@
     '3': 'bin-toxin',
   };
 
+  // =========================================================================
+  // --- SEPARATE LEVEL 2 CONSTRAINT STORE (does NOT affect Level 1) ---
+  // In Level 2, the old Level 1 tactic (double-clicking a hazard at a static
+  // spot without sorting it) must change:
+  //   1) requireExplicitBinMatch: selected hazards MUST be sorted into their
+  //      matching bin ([1]/[2]/[3] or bin click), not re-clicked in place.
+  //   2) dynamicDriftPrecision: oil slick & bag drift continuously, so stale
+  //      opening coordinates miss after motion.
+  //   3) dualSimultaneousBonusWindowSec: clear pairs promptly while both
+  //      simultaneous hazards stay live.
+  // =========================================================================
+  const LEVEL2_CONSTRAINTS = Object.freeze({
+    requireExplicitBinMatch: true,
+    dynamicDriftPrecision: true,
+    dualSimultaneousBonusWindowSec: 8.0,
+    dualPairBonusPoints: 50,
+  });
+
   // --- Separate Level Configurations (Level 1 original setup preserved verbatim) ---
   const LEVEL_CONFIGS = {
     1: {
@@ -789,6 +807,8 @@
     pendingAction: null, // Queued move evaluated inside update(dt)
     // Tracks completed entity IDs strictly to prevent double credit
     completedIds: new Set(),
+    constraints: null,
+    dualBonusWindow: 0,
     lastResult: { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'init' },
     purity: 86,
     score: 0,
@@ -857,6 +877,8 @@
     state.natureTimer = 3.6;
 
     if (cfg.isTutorial) {
+      state.constraints = null;
+      state.dualBonusWindow = 0;
       state.tutorialStep = 'identify';
       state.hintRemoved = false;
       state.tutorialTargetId = 'poll-bottle-1';
@@ -865,6 +887,8 @@
       state.lastPhase = 'Morning';
       state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
     } else {
+      state.constraints = LEVEL2_CONSTRAINTS;
+      state.dualBonusWindow = 0;
       state.tutorialStep = 'active';
       state.hintRemoved = true;
       state.tutorialTargetId = null;
@@ -872,7 +896,7 @@
       state.focusedId = firstActive ? firstActive.id : null;
       state.phase = cfg.label;
       state.lastPhase = cfg.label;
-      state.lastResult = { text: 'Level 2 — dual targets & drifting hazards', tone: 'select', ok: true, reason: 'level2-start' };
+      state.lastResult = { text: 'L2: select hazard → sort in matching bin', tone: 'select', ok: true, reason: 'level2-start' };
     }
   }
 
@@ -893,6 +917,8 @@
       elapsedSeconds: state.elapsedSeconds,
       lastResult: { ...state.lastResult },
       completedIds: Array.from(state.completedIds),
+      constraints: state.constraints ? { ...state.constraints } : null,
+      dualBonusWindow: state.dualBonusWindow,
       pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
       heldKeys: Array.from(heldKeys),
       pointerDown: inputState.pointerDown,
@@ -1160,6 +1186,17 @@
         }
 
         if (target.state === 'selected') {
+          // Level 2 constraint ONLY: re-clicking the selected hazard does NOT remove it —
+          // the player must sort it into its matching Recycling Bin ([1]/[2]/[3] or bin click)!
+          if (state.constraints && state.constraints.requireExplicitBinMatch) {
+            target.wobble = 0.55;
+            audio.playOops();
+            const msg = `L2 rule: sort into ${target.category.toUpperCase()} bin`;
+            setRuleFeedback(msg, 'warn', false, 'bin-required');
+            spawnFloater(target.x, target.y - 26, msg, '#9e2a2b');
+            announce(`Level 2 requires matching bin. Sort ${target.label} into the ${target.category} bin.`);
+            return;
+          }
           completePollutionPair(target);
           return;
         }
@@ -1596,8 +1633,13 @@
     if (state.streak > state.bestStreak) state.bestStreak = state.streak;
 
     const mult = Math.min(5, 1 + Math.floor((state.streak - 1) / 2));
-    const gained = target.points * mult;
+    const dualBonus =
+      state.constraints && state.dualBonusWindow > 0 ? state.constraints.dualPairBonusPoints : 0;
+    const gained = target.points * mult + dualBonus;
     state.score += gained;
+    if (state.constraints) {
+      state.dualBonusWindow = state.constraints.dualSimultaneousBonusWindowSec;
+    }
     state.purity = Math.min(100, state.purity + target.heal);
     state.rangerCheer = 0.85;
 
@@ -1859,7 +1901,14 @@
         e.y = e.baseY + Math.cos(e.age * 1.6 + e.driftPhase) * 10;
       }
       // Level 2 dynamic hazards drift smoothly (requires precision timing & bounds contact)
-      if (activeConfig.dynamicHazards && e.isPollution && e.drift && e.drift.speed > 0 && e.state !== 'completed') {
+      if (
+        state.constraints &&
+        state.constraints.dynamicDriftPrecision &&
+        e.isPollution &&
+        e.drift &&
+        e.drift.speed > 0 &&
+        e.state !== 'completed'
+      ) {
         e.x = e.baseX + Math.sin(e.age * e.drift.speed + e.driftPhase) * e.drift.ax;
         e.y = e.baseY + Math.cos(e.age * e.drift.speed * 0.8 + e.driftPhase) * e.drift.ay;
       }
@@ -1869,6 +1918,9 @@
 
     // Count actual elapsed play time (no artificial countdown needed for Level 1)
     state.elapsedSeconds += dt;
+    if (state.dualBonusWindow > 0) {
+      state.dualBonusWindow = Math.max(0, state.dualBonusWindow - dt);
+    }
 
     // Evaluate queued Level 1 core rule action inside the existing update(dt) function
     processPendingActionInUpdate();
