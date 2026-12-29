@@ -259,16 +259,19 @@
     { kind: 'dragonfly', label: 'Golden Dragonfly', shape: { type: 'circle', r: 20 }, zone: 'water' },
   ];
 
-  // --- Shape Geometry Helpers ---
+  // --- Drawn Sprite Visual Scale (shared by renderer AND contact hit-test) ---
+  const ENTITY_VISUAL_SCALE = 0.88;
+
+  // --- Shape Geometry Helpers (exact sprite bounds for contact) ---
   function shapeRadius(shape) {
     if (shape.type === 'circle') return shape.r;
     if (shape.type === 'ellipse') return Math.max(shape.rx, shape.ry);
     return Math.hypot(shape.w, shape.h) * 0.48;
   }
 
-  function pointInEntityShape(px, py, entity, extraPad = 8) {
+  function pointInEntityShape(px, py, entity, extraPad = 0) {
     const s = entity.shape;
-    const scale = entity.growth || 1;
+    const scale = (entity.growth || 1) * ENTITY_VISUAL_SCALE;
     const dx = px - entity.x;
     const dy = py - entity.y;
 
@@ -286,7 +289,7 @@
     return Math.abs(dx) <= hw && Math.abs(dy) <= hh;
   }
 
-  function pointInBin(px, py, bin, extraPad = 6) {
+  function pointInBin(px, py, bin, extraPad = 0) {
     const hw = bin.shape.w * 0.5 + extraPad;
     const hh = bin.shape.h * 0.5 + extraPad;
     return Math.abs(px - bin.position.x) <= hw && Math.abs(py - bin.position.y) <= hh;
@@ -422,6 +425,9 @@
 
   function clientToLogical(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      return { x: 0, y: 0 };
+    }
     const x = ((clientX - rect.left) / rect.width) * WORLD_W;
     const y = ((clientY - rect.top) / rect.height) * WORLD_H;
     return {
@@ -653,6 +659,8 @@
     level: 1,
     levelTotal: 5,
     pendingAction: null, // Queued move evaluated inside update(dt)
+    // Tracks completed entity IDs strictly to prevent double credit
+    completedIds: new Set(),
     lastResult: { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'init' },
     purity: 86,
     score: 0,
@@ -709,6 +717,7 @@
     state.level = 1;
     state.levelTotal = OPENING_ENTITIES.filter((e) => e.isPollution).length;
     state.pendingAction = null;
+    state.completedIds.clear();
     state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
     state.purity = 86;
     state.score = 0;
@@ -736,6 +745,7 @@
       level: state.level,
       levelTotal: state.levelTotal,
       lastResult: { ...state.lastResult },
+      completedIds: Array.from(state.completedIds),
       pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
       heldKeys: Array.from(heldKeys),
       pointerDown: inputState.pointerDown,
@@ -917,14 +927,14 @@
   // --- SHARED ACTION DISPATCHERS (Enqueue for evaluation in update(dt)) ---
   // =========================================================================
   function actionActivateBin(bin) {
-    if (state.mode !== 'playing' || !bin) return;
+    if (state.mode !== 'playing' || !bin || state.pendingAction) return;
     audio.unlock();
     state.focusedId = bin.id;
     state.pendingAction = { type: 'bin', binId: bin.id };
   }
 
   function actionActivateEntity(target) {
-    if (state.mode !== 'playing' || !target) return;
+    if (state.mode !== 'playing' || !target || state.pendingAction) return;
     audio.unlock();
     state.focusedId = target.id;
     state.pendingAction = { type: 'entity', entityId: target.id };
@@ -970,7 +980,7 @@
       const target = state.entities.find((e) => e.id === act.entityId);
       if (!target) return;
 
-      if (target.state === 'completed') {
+      if (target.state === 'completed' || state.completedIds.has(target.id)) {
         setRuleFeedback(`Cleaned site: ${target.label}`, 'ok', false, 'already-cleaned');
         spawnFloater(target.x, target.y - 20, `Cleaned site: ${target.label}`, '#14532d');
         announce(`Already cleaned: ${target.label}.`);
@@ -1347,14 +1357,16 @@
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
       if (!includeCompleted && e.state === 'completed') continue;
-      if (pointInEntityShape(wx, wy, e, 10)) return e;
+      // Exact sprite bounds (zero extra padding) for honest contact checks
+      if (pointInEntityShape(wx, wy, e, 0)) return e;
     }
     return null;
   }
 
   function pickBinAt(wx, wy) {
     for (let i = 0; i < state.bins.length; i++) {
-      if (pointInBin(wx, wy, state.bins[i], 8)) return state.bins[i];
+      // Exact drawn bin bounds (zero extra padding)
+      if (pointInBin(wx, wy, state.bins[i], 0)) return state.bins[i];
     }
     return null;
   }
@@ -1371,8 +1383,14 @@
   }
 
   function completePollutionPair(target) {
-    const bin = state.bins.find((b) => b.id === target.pairId) || state.bins[0];
+    // Exact state check: only an active, selected, not-yet-completed pollution item can score!
+    if (!target || !target.isPollution || target.state !== 'selected' || state.completedIds.has(target.id)) {
+      return false;
+    }
+    const bin = state.bins.find((b) => b.id === target.pairId && b.category === target.category);
+    if (!bin) return false;
 
+    state.completedIds.add(target.id);
     target.state = 'completed';
     target.completedAt = state.time;
     target.scanTag = 0;
@@ -1479,6 +1497,8 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
+    // Ignore duplicate pointerdown while already held (prevents double credit)
+    if (inputState.pointerDown) return;
     inputState.pointerDown = true;
     const pt = clientToLogical(e.clientX, e.clientY);
     state.pointer.x = pt.x;
@@ -2434,7 +2454,10 @@
 
     ctx.save();
     ctx.translate(e.x, e.y + bob);
-    ctx.scale(scalePop * stateScale * e.growth * 0.88, scalePop * stateScale * e.growth * 0.88);
+    ctx.scale(
+      scalePop * stateScale * e.growth * ENTITY_VISUAL_SCALE,
+      scalePop * stateScale * e.growth * ENTITY_VISUAL_SCALE
+    );
 
     if (isInactive) {
       ctx.globalAlpha = 0.42;
