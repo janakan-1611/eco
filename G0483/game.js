@@ -458,6 +458,7 @@
       state: bp.resetValue.state,
       count: bp.resetValue.count,
       flash: bp.resetValue.flash,
+      invalidFlash: 0,
     };
   }
 
@@ -495,6 +496,10 @@
       drift: bp.drift ? { ...bp.drift } : null,
       wakeAnim: bp.resetValue.state === 'inactive' ? 0 : 1,
       completedAt: null,
+      selectAnim: 0,
+      successPulse: 0,
+      completedAnim: 0,
+      invalidPulse: 0,
     };
   }
 
@@ -991,6 +996,10 @@
         angle: e.angle,
         shape: { ...e.shape },
         state: e.state,
+        selectAnim: e.selectAnim || 0,
+        successPulse: e.successPulse || 0,
+        completedAnim: e.completedAnim || 0,
+        invalidPulse: e.invalidPulse || 0,
       })),
     };
   }
@@ -1171,7 +1180,8 @@
   function selectEntity(target) {
     clearSelection();
     target.state = 'selected';
-    target.wobble = 0.5;
+    target.selectAnim = 1;
+    target.wobble = reducedMotion ? 0 : 0.5;
     state.selectedEntityId = target.id;
     state.focusedId = target.id;
     syncBinStates();
@@ -1231,6 +1241,7 @@
         completePollutionPair(selected);
       } else {
         bin.flash = 0;
+        bin.invalidFlash = 1;
         if (!reducedMotion) state.shake = 0.16;
         audio.playOops();
         const msg = `Wrong bin — use ${selected.category.toUpperCase()}`;
@@ -1253,7 +1264,8 @@
       }
 
       if (target.state === 'inactive') {
-        target.wobble = 0.65;
+        target.invalidPulse = 1;
+        target.wobble = reducedMotion ? 0 : 0.65;
         setRuleFeedback('Locked — clear marked bottle first', 'warn', false, 'inactive-hazard');
         spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
         announce('That hazard is inactive until you complete the first marked pair.');
@@ -1281,7 +1293,8 @@
           // Level 2 constraint ONLY: re-clicking the selected hazard does NOT remove it —
           // the player must sort it into its matching Recycling Bin ([1]/[2]/[3] or bin click)!
           if (state.constraints && state.constraints.requireExplicitBinMatch) {
-            target.wobble = 0.55;
+            target.invalidPulse = 1;
+            target.wobble = reducedMotion ? 0 : 0.55;
             audio.playOops();
             const msg = `L2 rule: sort into ${target.category.toUpperCase()} bin`;
             setRuleFeedback(msg, 'warn', false, 'bin-required');
@@ -1297,7 +1310,8 @@
         state.mistakes += 1;
         state.streak = 0;
         state.purity = Math.max(0, state.purity - naturePenalty);
-        target.wobble = 1;
+        target.invalidPulse = 1;
+        target.wobble = reducedMotion ? 0 : 1;
         if (!reducedMotion) state.shake = 0.22;
         state.flashBad = 0.26;
         clearSelection();
@@ -1743,6 +1757,9 @@
     state.completedIds.add(target.id);
     target.state = 'completed';
     target.completedAt = state.time;
+    target.successPulse = 1;
+    target.completedAnim = reducedMotion ? 1 : 0;
+    target.invalidPulse = 0;
     target.scanTag = 0;
     if (state.selectedEntityId === target.id) {
       state.selectedEntityId = null;
@@ -2017,6 +2034,9 @@
       if (state.bins[i].flash > 0) {
         state.bins[i].flash = Math.max(0, state.bins[i].flash - dt);
       }
+      if (state.bins[i].invalidFlash > 0) {
+        state.bins[i].invalidFlash = Math.max(0, state.bins[i].invalidFlash - dt * 2.1);
+      }
     }
     syncBinStates();
 
@@ -2041,6 +2061,12 @@
       e.age += dt;
       e.spawnAnim = Math.min(1, e.spawnAnim + dt * 4.5);
       if (e.wobble > 0) e.wobble = Math.max(0, e.wobble - dt * 3.5);
+      if (e.selectAnim > 0) e.selectAnim = Math.max(0, e.selectAnim - dt * 2.8);
+      if (e.successPulse > 0) e.successPulse = Math.max(0, e.successPulse - dt * 1.5);
+      if (e.invalidPulse > 0) e.invalidPulse = Math.max(0, e.invalidPulse - dt * 2.0);
+      if (e.state === 'completed' && e.completedAnim < 1) {
+        e.completedAnim = reducedMotion ? 1 : Math.min(1, e.completedAnim + dt * 3.2);
+      }
       if (e.state !== 'inactive' && e.wakeAnim < 1) {
         e.wakeAnim = Math.min(1, e.wakeAnim + dt * 2.8);
       }
@@ -2491,6 +2517,17 @@
         ctx.beginPath();
         ctx.roundRect(-hw - 5, -hh - 6, b.shape.w + 10, b.shape.h + 10, 8);
         ctx.stroke();
+      } else if (b.invalidFlash > 0) {
+        // Distinct crimson invalid-action cue on wrong sorting bin
+        const jx = reducedMotion ? 0 : Math.sin(b.invalidFlash * 34) * 3.5;
+        ctx.translate(jx, 0);
+        ctx.strokeStyle = `rgba(220, 38, 38, ${Math.min(1, b.invalidFlash + 0.25)})`;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.roundRect(-hw - 6, -hh - 7, b.shape.w + 12, b.shape.h + 12, 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       ctx.fillStyle = b.color;
@@ -2874,12 +2911,24 @@
 
   function drawCompletedMarker(e) {
     const bob = e.inWater && !reducedMotion ? Math.sin(state.time * 2.4 + e.driftPhase) * 1.4 : 0;
+    const pop = reducedMotion ? 1 : 0.45 + 0.55 * (1 - Math.pow(1 - (e.completedAnim || 1), 3));
     ctx.save();
     ctx.translate(e.x, e.y + bob);
 
-    ctx.strokeStyle = e.inWater ? 'rgba(224, 252, 255, 0.85)' : 'rgba(22, 163, 74, 0.78)';
+    // Expanding emerald success outline tied directly to state === 'completed' transition
+    if (e.successPulse > 0) {
+      const expand = reducedMotion ? 0 : (1 - e.successPulse) * 20;
+      ctx.strokeStyle = `rgba(34, 197, 94, ${Math.min(1, e.successPulse)})`;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 6 + expand, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.scale(pop, pop);
+    ctx.strokeStyle = e.inWater ? 'rgba(224, 252, 255, 0.9)' : '#16a34a';
     ctx.fillStyle = e.inWater ? 'rgba(207, 250, 254, 0.25)' : 'rgba(187, 247, 208, 0.35)';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
@@ -2928,6 +2977,34 @@
     ctx.fillText('CLEAN', 0, 25.5);
 
     ctx.restore();
+    if (e.invalidPulse > 0) {
+      // Distinct invalid-action cue (crimson dashed outline + subtle X badge; collision center unchanged!)
+      const jx = reducedMotion ? 0 : Math.sin(e.invalidPulse * 36) * 4;
+      const r = e.radius + 10;
+      ctx.save();
+      ctx.translate(e.x + jx, e.y + bob);
+      ctx.strokeStyle = `rgba(220, 38, 38, ${Math.min(1, e.invalidPulse + 0.2)})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.arc(r - 4, -r + 4, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r - 7, -r + 1);
+      ctx.lineTo(r - 1, -r + 7);
+      ctx.moveTo(r - 1, -r + 1);
+      ctx.lineTo(r - 7, -r + 7);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     drawKeyboardFocusTag(e);
   }
 
@@ -3265,7 +3342,35 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('INACTIVE', 0, e.radius + 8.5);
       ctx.restore();
-      drawKeyboardFocusTag(e);
+      if (e.invalidPulse > 0) {
+      // Distinct invalid-action cue (crimson dashed outline + subtle X badge; collision center unchanged!)
+      const jx = reducedMotion ? 0 : Math.sin(e.invalidPulse * 36) * 4;
+      const r = e.radius + 10;
+      ctx.save();
+      ctx.translate(e.x + jx, e.y + bob);
+      ctx.strokeStyle = `rgba(220, 38, 38, ${Math.min(1, e.invalidPulse + 0.2)})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.arc(r - 4, -r + 4, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r - 7, -r + 1);
+      ctx.lineTo(r - 1, -r + 7);
+      ctx.moveTo(r - 1, -r + 1);
+      ctx.lineTo(r - 7, -r + 7);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawKeyboardFocusTag(e);
       return;
     }
 
@@ -3348,6 +3453,34 @@
         ctx.textBaseline = 'middle';
         ctx.fillText('SAFE', 0, -r - 8);
       }
+      ctx.restore();
+    }
+
+    if (e.invalidPulse > 0) {
+      // Distinct invalid-action cue (crimson dashed outline + subtle X badge; collision center unchanged!)
+      const jx = reducedMotion ? 0 : Math.sin(e.invalidPulse * 36) * 4;
+      const r = e.radius + 10;
+      ctx.save();
+      ctx.translate(e.x + jx, e.y + bob);
+      ctx.strokeStyle = `rgba(220, 38, 38, ${Math.min(1, e.invalidPulse + 0.2)})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.arc(r - 4, -r + 4, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r - 7, -r + 1);
+      ctx.lineTo(r - 1, -r + 7);
+      ctx.moveTo(r - 1, -r + 1);
+      ctx.lineTo(r - 7, -r + 7);
+      ctx.stroke();
       ctx.restore();
     }
 
