@@ -90,6 +90,14 @@
       dualTargets: true,
       dynamicHazards: true,
       precisionHit: true,
+      // Medium-challenge tuning limits stored directly in the Level 2 config
+      tuning: Object.freeze({
+        overlapWindowSec: 6.5,
+        driftSpeedScale: 1.0,
+        driftAmpScale: 1.0,
+        purityPenaltyOnNature: 8,
+        dualPairBonusPoints: 50,
+      }),
       entities: [
         // Protected wildlife & flora placed tightly beside hazards for precision checks
         {
@@ -916,15 +924,17 @@
       state.lastPhase = 'Morning';
       state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
     } else {
+      const tuning = cfg.tuning || {};
       state.constraints = LEVEL2_CONSTRAINTS;
       state.dualBonusWindow = 0;
+      const overlapMax = tuning.overlapWindowSec || LEVEL2_CONSTRAINTS.overlapWindowSec;
       state.dualTargets = {
         active: true,
         aId: LEVEL2_CONSTRAINTS.dualTargetAId,
         bId: LEVEL2_CONSTRAINTS.dualTargetBId,
         aState: 'idle',
         bState: 'idle',
-        overlapMax: LEVEL2_CONSTRAINTS.overlapWindowSec,
+        overlapMax,
         overlapRemaining: 0,
         pairLocked: false,
       };
@@ -1121,6 +1131,11 @@
     const bin = state.bins.find((b) => b.id === ent.pairId);
     if (bin && bin.count > 0) bin.count -= 1;
     if (state.cleared > 0) state.cleared -= 1;
+    if (ent.lastAwardedScore) {
+      state.score = Math.max(0, state.score - ent.lastAwardedScore);
+      ent.lastAwardedScore = 0;
+    }
+    state.streak = 0;
     spawnBurst(ent.x, ent.y, '#ef4444', 10, 80);
     spawnFloater(ent.x, ent.y - 24, 'Overlap expired — re-armed!', '#991b1b');
   }
@@ -1275,16 +1290,17 @@
           return;
         }
       } else {
+        const naturePenalty = (activeConfig.tuning && activeConfig.tuning.purityPenaltyOnNature) || 6;
         state.mistakes += 1;
         state.streak = 0;
-        state.purity = Math.max(0, state.purity - 6);
+        state.purity = Math.max(0, state.purity - naturePenalty);
         target.wobble = 1;
         if (!reducedMotion) state.shake = 0.22;
         state.flashBad = 0.26;
         clearSelection();
 
         spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
-        setRuleFeedback(`Protected: ${target.label} (-6%)`, 'warn', false, 'protected-nature');
+        setRuleFeedback(`Protected: ${target.label} (-${naturePenalty}%)`, 'warn', false, 'protected-nature');
         spawnFloater(target.x, target.y - 18, `Untouched nature: ${target.label}`, '#9e2a2b');
         audio.playOops();
         updateHUD();
@@ -1735,12 +1751,18 @@
     if (state.streak > state.bestStreak) state.bestStreak = state.streak;
 
     const mult = Math.min(5, 1 + Math.floor((state.streak - 1) / 2));
+    const dualBonusPts =
+      (activeConfig.tuning && activeConfig.tuning.dualPairBonusPoints) ||
+      (state.constraints ? state.constraints.dualPairBonusPoints : 0);
     const dualBonus =
-      state.constraints && state.dualBonusWindow > 0 ? state.constraints.dualPairBonusPoints : 0;
+      state.constraints && state.dualBonusWindow > 0 ? dualBonusPts : 0;
     const gained = target.points * mult + dualBonus;
+    target.lastAwardedScore = gained;
     state.score += gained;
     if (state.constraints) {
-      state.dualBonusWindow = state.constraints.dualSimultaneousBonusWindowSec;
+      state.dualBonusWindow =
+        (activeConfig.tuning && activeConfig.tuning.overlapWindowSec) ||
+        state.constraints.dualSimultaneousBonusWindowSec;
     }
 
     // Track Level 2 dual simultaneous target overlap window
@@ -2020,7 +2042,7 @@
         e.x = e.baseX + Math.sin(e.age * 1.1 + e.driftPhase) * 18;
         e.y = e.baseY + Math.cos(e.age * 1.6 + e.driftPhase) * 10;
       }
-      // Level 2 dynamic hazards drift smoothly (requires precision timing & bounds contact)
+      // Level 2 dynamic hazards drift smoothly using active level config tuning
       if (
         state.constraints &&
         state.constraints.dynamicDriftPrecision &&
@@ -2029,8 +2051,10 @@
         e.drift.speed > 0 &&
         e.state !== 'completed'
       ) {
-        e.x = e.baseX + Math.sin(e.age * e.drift.speed + e.driftPhase) * e.drift.ax;
-        e.y = e.baseY + Math.cos(e.age * e.drift.speed * 0.8 + e.driftPhase) * e.drift.ay;
+        const spdScale = (activeConfig.tuning && activeConfig.tuning.driftSpeedScale) || 1;
+        const ampScale = (activeConfig.tuning && activeConfig.tuning.driftAmpScale) || 1;
+        e.x = e.baseX + Math.sin(e.age * e.drift.speed * spdScale + e.driftPhase) * e.drift.ax * ampScale;
+        e.y = e.baseY + Math.cos(e.age * e.drift.speed * spdScale * 0.8 + e.driftPhase) * e.drift.ay * ampScale;
       }
     }
 
