@@ -8,27 +8,19 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="game-shell" id="game-shell">
-    <canvas
-      id="game-canvas"
-      width="1280"
-      height="720"
-      role="img"
-      aria-label="Verdant Watch natural reserve game field. Identify and click pollution items to remove them while protecting wildlife and plants."
-    >
-      Your browser does not support the HTML5 canvas element.
-    </canvas>
-
-    <header class="hud" id="hud" aria-label="Game status and controls" inert>
+  <div class="app-shell" id="app-shell">
+    <!-- Reserved Top HUD Row -->
+    <header class="hud-bar" id="hud" aria-label="Game status and controls">
       <div class="hud-group hud-left">
+        <div class="brand-mark" aria-hidden="true">G0483</div>
         <div class="hud-pill purity-pill" aria-label="Reserve purity">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z"/>
           </svg>
-          <div class="purity-track" role="progressbar" id="purity-bar" aria-label="Reserve purity percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82">
+          <div class="purity-track" role="progressbar" id="purity-bar" aria-label="Reserve purity percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84">
             <div class="purity-fill" id="purity-fill"></div>
           </div>
-          <span class="hud-value" id="purity-text">82%</span>
+          <span class="hud-value" id="purity-text">84%</span>
         </div>
 
         <div class="hud-pill score-pill">
@@ -74,95 +66,103 @@
       </div>
     </header>
 
-    <aside class="field-legend" id="field-legend" aria-label="Quick field guide" hidden>
-      <span class="legend-chip legend-remove">Remove: bottles, cans, oil, barrels, bags, batteries</span>
-      <span class="legend-chip legend-keep">Protect: butterflies, lilies, pebbles, mushrooms, dragonflies</span>
-      <span class="legend-chip legend-key"><kbd>Space</kbd> Scan</span>
-    </aside>
+    <!-- Dedicated Playfield Stage (fits 960x540 logical canvas without cropping) -->
+    <main class="playfield-stage" id="playfield-stage">
+      <div class="canvas-frame" id="canvas-frame">
+        <canvas
+          id="game-canvas"
+          width="960"
+          height="540"
+          role="img"
+          aria-label="Verdant Watch 960 by 540 natural reserve playfield. Identify and remove pollution while protecting wildlife and plants."
+        >
+          Your browser does not support the HTML5 canvas element.
+        </canvas>
 
-    <main class="overlay-layer" id="overlay-layer">
-      <!-- Title Overlay -->
-      <section class="card start-card" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="game-title">
-        <div class="eyebrow">G0483 · Reserve Patrol</div>
-        <h1 id="game-title">Verdant Watch</h1>
-        <p class="subtitle">
-          Spot and clear pollution from Willowbend Reserve while leaving native wildlife and flora undisturbed.
-        </p>
-
-        <ul class="guide-grid" aria-label="How to identify items">
-          <li class="guide-item is-hazard">
-            <span class="guide-dot" aria-hidden="true"></span>
-            <div>
-              <strong>Remove pollution</strong>
-              <span>Plastic bottles, crushed cans, oil slicks, toxic barrels, trash bags, leaking batteries.</span>
+        <!-- In-stage overlays scoped to the playfield -->
+        <div class="overlay-layer" id="overlay-layer">
+          <!-- Title Overlay -->
+          <section class="card start-card" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="game-title">
+            <div class="eyebrow">G0483 · Reserve Patrol</div>
+            <h1 id="game-title">Verdant Watch</h1>
+            <p class="subtitle">
+              Identify and remove pollution from Willowbend Reserve while leaving native wildlife and flora undisturbed.
+            </p>
+            <div class="action-row">
+              <button type="button" class="primary-btn" id="start-btn">Start Patrol</button>
+              <span class="best-pill" id="menu-best" hidden>Best: <strong id="menu-best-value">0</strong></span>
             </div>
-          </li>
-          <li class="guide-item is-safe">
-            <span class="guide-dot" aria-hidden="true"></span>
-            <div>
-              <strong>Protect nature</strong>
-              <span>Blue butterflies, lotus lilies, smooth pebbles, woodland mushrooms, dragonflies.</span>
+          </section>
+
+          <!-- Pause Overlay -->
+          <section class="card compact-card" id="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+            <div class="eyebrow">Patrol Paused</div>
+            <h2 id="pause-title">Take a Breath</h2>
+            <p class="subtitle">The reserve holds steady while you rest.</p>
+            <div class="action-row">
+              <button type="button" class="primary-btn" id="resume-btn">Resume</button>
+              <button type="button" class="secondary-btn" id="pause-restart-btn">Retry</button>
             </div>
-          </li>
-          <li class="guide-item is-scan">
-            <span class="guide-dot" aria-hidden="true"></span>
-            <div>
-              <strong>Use Ranger Scan</strong>
-              <span>Click <strong>Scan</strong> or press <kbd>Space</kbd> to pulse a field check across the reserve.</span>
+          </section>
+
+          <!-- End Summary Overlay -->
+          <section class="card summary-card" id="end-screen" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+            <div class="eyebrow" id="end-eyebrow">Patrol Complete</div>
+            <h2 id="end-title">Reserve Restored!</h2>
+            <p class="subtitle" id="end-subtitle">The stream is clear and wildflowers are blooming again.</p>
+
+            <dl class="stats-grid">
+              <div class="stat-box">
+                <dt>Score</dt>
+                <dd id="stat-score">0</dd>
+              </div>
+              <div class="stat-box">
+                <dt>Removed</dt>
+                <dd id="stat-cleared">0</dd>
+              </div>
+              <div class="stat-box">
+                <dt>Accuracy</dt>
+                <dd id="stat-accuracy">100%</dd>
+              </div>
+              <div class="stat-box">
+                <dt>Best Streak</dt>
+                <dd id="stat-streak">0</dd>
+              </div>
+            </dl>
+
+            <div class="action-row">
+              <button type="button" class="primary-btn" id="restart-btn">Retry Patrol</button>
+              <span class="best-pill">Best: <strong id="end-best-value">0</strong></span>
             </div>
-          </li>
-        </ul>
-
-        <div class="action-row">
-          <button type="button" class="primary-btn" id="start-btn">
-            Start Patrol
-          </button>
-          <span class="best-pill" id="menu-best" hidden>Best: <strong id="menu-best-value">0</strong></span>
+          </section>
         </div>
-      </section>
-
-      <!-- Pause Overlay -->
-      <section class="card compact-card" id="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
-        <div class="eyebrow">Patrol Paused</div>
-        <h2 id="pause-title">Take a Breath</h2>
-        <p class="subtitle">The reserve is holding steady while you rest.</p>
-        <div class="action-row">
-          <button type="button" class="primary-btn" id="resume-btn">Resume</button>
-          <button type="button" class="secondary-btn" id="pause-restart-btn">Restart</button>
-        </div>
-      </section>
-
-      <!-- End Summary Overlay -->
-      <section class="card summary-card" id="end-screen" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
-        <div class="eyebrow" id="end-eyebrow">Patrol Complete</div>
-        <h2 id="end-title">Reserve Restored!</h2>
-        <p class="subtitle" id="end-subtitle">The stream is clear and wildflowers are blooming again.</p>
-
-        <dl class="stats-grid">
-          <div class="stat-box">
-            <dt>Score</dt>
-            <dd id="stat-score">0</dd>
-          </div>
-          <div class="stat-box">
-            <dt>Removed</dt>
-            <dd id="stat-cleared">0</dd>
-          </div>
-          <div class="stat-box">
-            <dt>Accuracy</dt>
-            <dd id="stat-accuracy">100%</dd>
-          </div>
-          <div class="stat-box">
-            <dt>Best Streak</dt>
-            <dd id="stat-streak">0</dd>
-          </div>
-        </dl>
-
-        <div class="action-row">
-          <button type="button" class="primary-btn" id="restart-btn">Play Again</button>
-          <span class="best-pill">Best: <strong id="end-best-value">0</strong></span>
-        </div>
-      </section>
+      </div>
     </main>
+
+    <!-- Reserved Bottom Bar: Instructions & Retry -->
+    <footer class="bottom-bar" id="bottom-bar" aria-label="Game instructions and retry controls">
+      <div class="instructions-panel">
+        <span class="inst-chip inst-remove">
+          <strong>Remove:</strong> bottles, cans, oil, barrels, bags, batteries
+        </span>
+        <span class="inst-chip inst-protect">
+          <strong>Protect:</strong> butterflies, lilies, pebbles, mushrooms, dragonflies
+        </span>
+        <span class="inst-chip inst-scan">
+          <kbd>Space</kbd> or right-click to Scan
+        </span>
+      </div>
+
+      <div class="retry-panel">
+        <span class="coord-readout" id="coord-readout" aria-live="off">960×540</span>
+        <button type="button" class="retry-btn" id="retry-btn">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/>
+          </svg>
+          <span>Retry</span>
+        </button>
+      </div>
+    </footer>
 
     <div class="visually-hidden" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
   </div>

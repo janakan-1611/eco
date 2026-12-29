@@ -1,19 +1,19 @@
 (() => {
   'use strict';
 
-  // --- Virtual World Space ---
-  const WORLD_W = 1280;
-  const WORLD_H = 720;
+  // --- Logical Playfield Constants (16:9 exact 960 x 540) ---
+  const WORLD_W = 960;
+  const WORLD_H = 540;
   const PATROL_SECONDS = 75;
   const SCAN_COOLDOWN = 7;
   const SCAN_REVEAL_TIME = 3.2;
   const BEST_STORAGE_KEY = 'g0483_verdant_watch_best_v1';
 
   // --- DOM References ---
+  const playfieldStage = document.getElementById('playfield-stage');
+  const canvasFrame = document.getElementById('canvas-frame');
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
-  const hud = document.getElementById('hud');
-  const fieldLegend = document.getElementById('field-legend');
   const overlayLayer = document.getElementById('overlay-layer');
   const startScreen = document.getElementById('start-screen');
   const pauseScreen = document.getElementById('pause-screen');
@@ -23,6 +23,7 @@
   const resumeBtn = document.getElementById('resume-btn');
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const restartBtn = document.getElementById('restart-btn');
+  const retryBtn = document.getElementById('retry-btn');
   const scanBtn = document.getElementById('scan-btn');
   const scanLabel = document.getElementById('scan-label');
   const scanCooldownEl = document.getElementById('scan-cooldown');
@@ -38,6 +39,7 @@
   const comboBadge = document.getElementById('combo-badge');
   const phaseText = document.getElementById('phase-text');
   const timerText = document.getElementById('timer-text');
+  const coordReadout = document.getElementById('coord-readout');
 
   const menuBest = document.getElementById('menu-best');
   const menuBestValue = document.getElementById('menu-best-value');
@@ -57,15 +59,41 @@
     reducedMotion = e.matches;
   });
 
-  // --- View Transform (maps WORLD_W x WORLD_H to canvas CSS pixels) ---
-  const view = {
-    cssW: WORLD_W,
-    cssH: WORLD_H,
-    dpr: 1,
-    scale: 1,
-    offsetX: 0,
-    offsetY: 0,
-  };
+  // --- DPR Backing Scale for the 960 x 540 Logical Canvas ---
+  let renderDpr = 1;
+
+  // Fits the 960x540 (16:9) logical frame cleanly inside playfield-stage
+  // so all 4 corners remain visible between the top HUD and bottom instructions/retry bar.
+  function fitCanvasToStage() {
+    const stageStyle = window.getComputedStyle(playfieldStage);
+    const padX = parseFloat(stageStyle.paddingLeft) + parseFloat(stageStyle.paddingRight);
+    const padY = parseFloat(stageStyle.paddingTop) + parseFloat(stageStyle.paddingBottom);
+    const availW = Math.max(160, playfieldStage.clientWidth - padX);
+    const availH = Math.max(90, playfieldStage.clientHeight - padY);
+
+    const scale = Math.min(availW / WORLD_W, availH / WORLD_H);
+    const cssW = Math.floor(WORLD_W * scale);
+    const cssH = Math.floor(WORLD_H * scale);
+
+    canvasFrame.style.width = `${cssW}px`;
+    canvasFrame.style.height = `${cssH}px`;
+
+    // Crisp backing store in exact logical 960x540 coordinate units
+    renderDpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(WORLD_W * renderDpr);
+    canvas.height = Math.round(WORLD_H * renderDpr);
+  }
+
+  // Exact pointer mapping from viewport coordinates through the canvas bounding rectangle
+  function clientToLogical(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((clientX - rect.left) / rect.width) * WORLD_W;
+    const y = ((clientY - rect.top) / rect.height) * WORLD_H;
+    return {
+      x: Math.max(0, Math.min(WORLD_W, x)),
+      y: Math.max(0, Math.min(WORLD_H, y)),
+    };
+  }
 
   // --- Safe localStorage helpers ---
   function readBestScore() {
@@ -107,17 +135,14 @@
       const now = this.ctx.currentTime;
       const scale = [392, 440, 523.25, 587.33, 659.25, 783.99, 880];
       const baseFreq = scale[Math.min(Math.max(0, streak - 1), scale.length - 1)];
-
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(baseFreq, now);
       osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.26, now + 0.09);
-
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now);
@@ -131,11 +156,9 @@
       osc.type = 'sine';
       osc.frequency.setValueAtTime(210, now);
       osc.frequency.exponentialRampToValueAtTime(118, now + 0.19);
-
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.16, now + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now);
@@ -149,11 +172,9 @@
       osc.type = 'sine';
       osc.frequency.setValueAtTime(320, now);
       osc.frequency.exponentialRampToValueAtTime(640, now + 0.34);
-
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.09, now + 0.04);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now);
@@ -180,17 +201,19 @@
     },
   };
 
-  // --- River Curve Geometry (Single Source of Truth) ---
+  // --- River Curve Geometry (960 x 540 logical units) ---
+  const BRIDGE_X = 476;
+
   function riverCenterY(x) {
     return (
-      405 +
-      Math.sin((x / WORLD_W) * Math.PI * 1.9 - 0.55) * 68 +
-      Math.cos((x / WORLD_W) * Math.PI * 3.1 + 0.6) * 20
+      302 +
+      Math.sin((x / WORLD_W) * Math.PI * 1.9 - 0.55) * 51 +
+      Math.cos((x / WORLD_W) * Math.PI * 3.1 + 0.6) * 15
     );
   }
 
   function riverHalfWidth(x) {
-    return 76 + Math.sin((x / WORLD_W) * Math.PI * 2.4 + 0.8) * 14;
+    return 58 + Math.sin((x / WORLD_W) * Math.PI * 2.4 + 0.8) * 11;
   }
 
   function isInWater(x, y, margin = 0) {
@@ -199,98 +222,97 @@
   }
 
   function isOnBridge(x, y) {
-    return Math.abs(x - 635) < 58 && Math.abs(y - riverCenterY(635)) < 118;
+    return Math.abs(x - BRIDGE_X) < 46 && Math.abs(y - riverCenterY(BRIDGE_X)) < 90;
   }
 
-  // --- Deterministic Environment Props ---
+  // --- Deterministic Environment Props (scaled natively for 960 x 540) ---
   const trees = [
-    { x: 64, y: 120, r: 62, tint: 0 },
-    { x: 162, y: 92, r: 54, tint: 1 },
-    { x: 268, y: 108, r: 48, tint: 2 },
-    { x: 430, y: 76, r: 46, tint: 0 },
-    { x: 862, y: 80, r: 52, tint: 1 },
-    { x: 985, y: 96, r: 60, tint: 0 },
-    { x: 1110, y: 86, r: 58, tint: 2 },
-    { x: 1218, y: 128, r: 68, tint: 1 },
-    { x: 52, y: 615, r: 58, tint: 1 },
-    { x: 145, y: 668, r: 46, tint: 0 },
-    { x: 1165, y: 652, r: 56, tint: 2 },
-    { x: 1236, y: 585, r: 52, tint: 0 },
+    { x: 48, y: 74, r: 44, tint: 0 },
+    { x: 122, y: 54, r: 38, tint: 1 },
+    { x: 204, y: 66, r: 34, tint: 2 },
+    { x: 326, y: 48, r: 33, tint: 0 },
+    { x: 646, y: 50, r: 38, tint: 1 },
+    { x: 740, y: 60, r: 43, tint: 0 },
+    { x: 834, y: 52, r: 42, tint: 2 },
+    { x: 916, y: 80, r: 48, tint: 1 },
+    { x: 42, y: 472, r: 42, tint: 1 },
+    { x: 112, y: 502, r: 34, tint: 0 },
+    { x: 874, y: 492, r: 40, tint: 2 },
+    { x: 928, y: 444, r: 38, tint: 0 },
   ];
 
   const rocks = [
-    { x: 222, y: 244, rx: 22, ry: 13 },
-    { x: 356, y: 585, rx: 28, ry: 15 },
-    { x: 790, y: 206, rx: 19, ry: 11 },
-    { x: 942, y: 548, rx: 26, ry: 14 },
-    { x: 1075, y: 274, rx: 21, ry: 12 },
+    { x: 166, y: 178, rx: 17, ry: 10 },
+    { x: 268, y: 438, rx: 21, ry: 12 },
+    { x: 594, y: 152, rx: 15, ry: 9 },
+    { x: 708, y: 412, rx: 20, ry: 11 },
+    { x: 806, y: 200, rx: 16, ry: 9 },
   ];
 
   const reeds = [];
-  for (let i = 0; i < 26; i++) {
-    const x = 60 + i * 47 + ((i * 37) % 19);
+  for (let i = 0; i < 24; i++) {
+    const x = 44 + i * 37 + ((i * 29) % 15);
     const side = i % 2 === 0 ? -1 : 1;
-    if (Math.abs(x - 635) < 78) continue;
-    const y = riverCenterY(x) + side * (riverHalfWidth(x) - 6);
-    reeds.push({ x, y, phase: i * 0.9, h: 18 + (i % 4) * 5 });
+    if (Math.abs(x - BRIDGE_X) < 58) continue;
+    const y = riverCenterY(x) + side * (riverHalfWidth(x) - 5);
+    reeds.push({ x, y, phase: i * 0.9, h: 14 + (i % 4) * 4 });
   }
 
   const flowers = [];
-  for (let i = 0; i < 42; i++) {
-    const fx = 95 + ((i * 211) % 1090);
-    const fy = 152 + ((i * 173) % 505);
-    if (isInWater(fx, fy, -26) || isOnBridge(fx, fy)) continue;
+  for (let i = 0; i < 40; i++) {
+    const fx = 68 + ((i * 157) % 824);
+    const fy = 96 + ((i * 131) % 380);
+    if (isInWater(fx, fy, -20) || isOnBridge(fx, fy)) continue;
     const palette = ['#fff6cc', '#ffd1dc', '#d8f3ff', '#ffe29a', '#f2d5ff'];
     flowers.push({
       x: fx,
       y: fy,
       color: palette[i % palette.length],
-      size: 4.5 + (i % 3) * 1.4,
-      unlockAt: 0.15 + (i / 42) * 0.72,
+      size: 3.6 + (i % 3) * 1.1,
+      unlockAt: 0.15 + (i / 40) * 0.72,
       sway: i * 0.7,
     });
   }
 
   const fish = Array.from({ length: 6 }, (_, i) => ({
-    x: 110 + i * 215,
-    speed: 30 + (i % 3) * 12,
-    lane: (i % 2 === 0 ? -1 : 1) * (14 + (i % 3) * 12),
+    x: 82 + i * 160,
+    speed: 24 + (i % 3) * 9,
+    lane: (i % 2 === 0 ? -1 : 1) * (10 + (i % 3) * 9),
     color: i % 2 === 0 ? '#f59f45' : '#e8f7fa',
-    size: 8 + (i % 3) * 1.8,
+    size: 6 + (i % 3) * 1.4,
     phase: i * 1.4,
   }));
 
   const birds = Array.from({ length: 3 }, (_, i) => ({
-    x: 200 + i * 420,
-    y: 120 + i * 145,
-    vx: 36 + i * 7,
-    vy: 12 - i * 4,
+    x: 150 + i * 315,
+    y: 86 + i * 112,
+    vx: 28 + i * 5,
     phase: i * 2.1,
   }));
 
-  const fireflies = Array.from({ length: 18 }, (_, i) => ({
-    x: 80 + ((i * 197) % 1120),
-    y: 120 + ((i * 139) % 500),
+  const fireflies = Array.from({ length: 16 }, (_, i) => ({
+    x: 60 + ((i * 149) % 840),
+    y: 84 + ((i * 107) % 380),
     phase: i * 1.3,
     drift: 0.4 + (i % 4) * 0.2,
   }));
 
-  // --- Item Catalog ---
+  // --- Item Catalog (sized crisply for 960 x 540) ---
   const POLLUTION_DEFS = [
-    { kind: 'bottle', label: 'Plastic Bottle', points: 100, radius: 24, zone: 'any', heal: 2.8, drain: 0.46 },
-    { kind: 'can', label: 'Crushed Can', points: 110, radius: 22, zone: 'land', heal: 2.8, drain: 0.42 },
-    { kind: 'bag', label: 'Litter Bag', points: 130, radius: 28, zone: 'land', heal: 3.4, drain: 0.56 },
-    { kind: 'battery', label: 'Leaking Battery', points: 150, radius: 22, zone: 'land', heal: 3.6, drain: 0.62 },
-    { kind: 'oil', label: 'Oil Slick', points: 160, radius: 34, zone: 'water', heal: 4.2, drain: 0.72 },
-    { kind: 'barrel', label: 'Toxic Barrel', points: 180, radius: 30, zone: 'land', heal: 4.5, drain: 0.8 },
+    { kind: 'bottle', label: 'Plastic Bottle', points: 100, radius: 19, zone: 'any', heal: 2.8, drain: 0.46 },
+    { kind: 'can', label: 'Crushed Can', points: 110, radius: 18, zone: 'land', heal: 2.8, drain: 0.42 },
+    { kind: 'bag', label: 'Litter Bag', points: 130, radius: 22, zone: 'land', heal: 3.4, drain: 0.56 },
+    { kind: 'battery', label: 'Leaking Battery', points: 150, radius: 18, zone: 'land', heal: 3.6, drain: 0.62 },
+    { kind: 'oil', label: 'Oil Slick', points: 160, radius: 26, zone: 'water', heal: 4.2, drain: 0.72 },
+    { kind: 'barrel', label: 'Toxic Barrel', points: 180, radius: 24, zone: 'land', heal: 4.5, drain: 0.8 },
   ];
 
   const NATURE_DEFS = [
-    { kind: 'lilypad', label: 'Lotus Lily', radius: 27, zone: 'water' },
-    { kind: 'pebble', label: 'River Pebble', radius: 20, zone: 'water' },
-    { kind: 'butterfly', label: 'Blue Morpho', radius: 23, zone: 'any' },
-    { kind: 'mushroom', label: 'Woodland Mushroom', radius: 22, zone: 'land' },
-    { kind: 'dragonfly', label: 'Golden Dragonfly', radius: 22, zone: 'water' },
+    { kind: 'lilypad', label: 'Lotus Lily', radius: 21, zone: 'water' },
+    { kind: 'pebble', label: 'River Pebble', radius: 16, zone: 'water' },
+    { kind: 'butterfly', label: 'Blue Morpho', radius: 19, zone: 'any' },
+    { kind: 'mushroom', label: 'Woodland Mushroom', radius: 18, zone: 'land' },
+    { kind: 'dragonfly', label: 'Golden Dragonfly', radius: 18, zone: 'water' },
   ];
 
   // --- Game State ---
@@ -310,7 +332,7 @@
     spawnTimer: 0,
     natureTimer: 0,
     scanCooldown: 0,
-    scanPulse: null, // { x, y, radius, maxRadius, active }
+    scanPulse: null,
     entities: [],
     particles: [],
     floaters: [],
@@ -333,58 +355,26 @@
     }, 10);
   }
 
-  // --- Responsive Canvas Sizing ---
-  function resizeCanvas() {
-    const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(320, rect.width || window.innerWidth);
-    const cssH = Math.max(240, rect.height || window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-
-    view.cssW = cssW;
-    view.cssH = cssH;
-    view.dpr = dpr;
-    // Cover-free balanced fit so entire reserve is visible and clickable
-    view.scale = Math.max(cssW / WORLD_W, cssH / WORLD_H);
-    // Keep playable safe area cleanly mapped when aspect differs sharply
-    const fitScale = Math.min(cssW / WORLD_W, cssH / WORLD_H);
-    view.scale = cssW / cssH < 1.15 ? fitScale : Math.min(view.scale, fitScale * 1.12);
-    view.offsetX = (cssW - WORLD_W * view.scale) * 0.5;
-    view.offsetY = (cssH - WORLD_H * view.scale) * 0.5;
-  }
-
-  function clientToWorld(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
-    return {
-      x: (sx - view.offsetX) / view.scale,
-      y: (sy - view.offsetY) / view.scale,
-    };
-  }
-
   // --- Spawning ---
   function findOpenSpot(zone, radius) {
-    // Keep clear of top HUD bar and bottom legend strip
-    const minX = 92;
-    const maxX = WORLD_W - 92;
-    const minY = 128;
-    const maxY = WORLD_H - 92;
+    // Full 960x540 playfield is open now because HUD/instructions/retry are outside the canvas!
+    const minX = 64;
+    const maxX = WORLD_W - 64;
+    const minY = 66;
+    const maxY = WORLD_H - 64;
 
-    for (let attempt = 0; attempt < 48; attempt++) {
+    for (let attempt = 0; attempt < 52; attempt++) {
       const x = minX + Math.random() * (maxX - minX);
       const y = minY + Math.random() * (maxY - minY);
 
       if (isOnBridge(x, y)) continue;
-      if (zone === 'water' && !isInWater(x, y, 24)) continue;
-      if (zone === 'land' && isInWater(x, y, -28)) continue;
+      if (zone === 'water' && !isInWater(x, y, 18)) continue;
+      if (zone === 'land' && isInWater(x, y, -22)) continue;
 
       let overlaps = false;
       for (let i = 0; i < state.entities.length; i++) {
         const other = state.entities[i];
-        const minDist = radius + other.radius + 26;
+        const minDist = radius + other.radius + 20;
         const dx = x - other.x;
         const dy = y - other.y;
         if (dx * dx + dy * dy < minDist * minDist) {
@@ -406,7 +396,7 @@
     const spot = findOpenSpot(def.zone, def.radius);
     if (!spot) return false;
 
-    const entity = {
+    state.entities.push({
       id: state.nextId++,
       isPollution,
       kind: def.kind,
@@ -419,8 +409,8 @@
       baseX: spot.x,
       baseY: spot.y,
       radius: def.radius,
-      hitRadius: def.radius + 10,
-      angle: (Math.random() - 0.5) * (def.kind === 'barrel' ? 0.2 : 1.1),
+      hitRadius: def.radius + 9,
+      angle: (Math.random() - 0.5) * (def.kind === 'barrel' ? 0.2 : 1.05),
       spawnAnim: 0,
       wobble: 0,
       age: 0,
@@ -428,10 +418,8 @@
       scanTag: 0,
       growth: 1,
       driftPhase: Math.random() * Math.PI * 2,
-      inWater: isInWater(spot.x, spot.y, 10),
-    };
-
-    state.entities.push(entity);
+      inWater: isInWater(spot.x, spot.y, 8),
+    });
     return true;
   }
 
@@ -454,7 +442,6 @@
       spawnEntity(true, 'can');
       spawnEntity(true, 'bag');
     } else {
-      // Gentle preview items visible behind the start card
       spawnEntity(true, 'bottle');
       spawnEntity(true, 'oil');
       spawnEntity(true, 'barrel');
@@ -462,7 +449,7 @@
   }
 
   // --- Effects ---
-  function spawnBurst(x, y, color, count = 12, speed = 130) {
+  function spawnBurst(x, y, color, count = 11, speed = 105) {
     const total = reducedMotion ? Math.min(5, count) : count;
     for (let i = 0; i < total; i++) {
       const a = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.4;
@@ -471,27 +458,27 @@
         x,
         y,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 20,
-        size: 3 + Math.random() * 4,
+        vy: Math.sin(a) * spd - 16,
+        size: 2.5 + Math.random() * 3.2,
         color,
         life: 0,
-        maxLife: 0.45 + Math.random() * 0.28,
+        maxLife: 0.42 + Math.random() * 0.25,
       });
     }
   }
 
   function spawnFloater(x, y, text, color) {
     state.floaters.push({
-      x,
-      y,
+      x: Math.max(66, Math.min(WORLD_W - 66, x)),
+      y: Math.max(24, Math.min(WORLD_H - 18, y)),
       text,
       color,
       life: 0,
-      maxLife: 1.05,
+      maxLife: 1.0,
     });
   }
 
-  // --- Controls & State Transitions ---
+  // --- HUD & Overlays ---
   function updateBestDisplays() {
     if (state.bestScore > 0) {
       menuBest.hidden = false;
@@ -532,11 +519,17 @@
       : '0%';
   }
 
+  function updateCoordReadout() {
+    if (state.pointer.inside) {
+      coordReadout.textContent = `${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)}`;
+    } else {
+      coordReadout.textContent = `${WORLD_W}×${WORLD_H}`;
+    }
+  }
+
   function setOverlayVisibility() {
     const inOverlay = state.mode !== 'playing';
     overlayLayer.hidden = !inOverlay;
-    hud.toggleAttribute('inert', inOverlay);
-    fieldLegend.hidden = inOverlay;
 
     startScreen.hidden = state.mode !== 'menu';
     pauseScreen.hidden = state.mode !== 'paused';
@@ -562,7 +555,7 @@
     state.phase = 'Morning';
     state.lastPhase = 'Morning';
     state.spawnTimer = 1.6;
-    state.natureTimer = 3.4;
+    state.natureTimer = 3.2;
     state.scanCooldown = 0;
     state.scanPulse = null;
     state.hoveredId = null;
@@ -572,7 +565,6 @@
     seedLivingScene(true);
     setOverlayVisibility();
     updateHUD();
-    canvas.focus?.();
     announce('Patrol started. Identify and remove pollution while protecting native wildlife.', true);
   }
 
@@ -603,7 +595,7 @@
     endTitle.textContent = won ? 'Reserve Restored!' : 'Reserve Overwhelmed';
     endSubtitle.textContent = won
       ? 'Willowbend Reserve is thriving again. Great eye, ranger!'
-      : 'Pollution spread faster than expected. Try using Ranger Scan to spot hazards early.';
+      : 'Pollution spread faster than expected. Try Ranger Scan to spot hazards early.';
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -625,11 +617,11 @@
     state.scanPulse = {
       x: originX,
       y: originY,
-      radius: 18,
+      radius: 14,
       maxRadius: Math.hypot(WORLD_W, WORLD_H),
       active: true,
     };
-    spawnFloater(originX, originY - 18, 'Scanning…', '#0f766e');
+    spawnFloater(originX, originY - 16, 'Scanning…', '#0f766e');
     announce('Ranger scan active.');
   }
 
@@ -648,11 +640,8 @@
     let bestDist = Infinity;
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
-      const dx = wx - e.x;
-      const dy = wy - e.y;
-      const hitR = e.hitRadius * (e.growth || 1);
-      const d = Math.hypot(dx, dy);
-      if (d <= hitR && d < bestDist) {
+      const d = Math.hypot(wx - e.x, wy - e.y);
+      if (d <= e.hitRadius * (e.growth || 1) && d < bestDist) {
         best = e;
         bestDist = d;
       }
@@ -666,8 +655,7 @@
 
     const target = pickEntityAt(wx, wy);
     if (!target) {
-      // Gentle water/grass ripple tap feedback
-      spawnBurst(wx, wy, isInWater(wx, wy) ? '#c8f2f9' : '#d7ebbf', 5, 48);
+      spawnBurst(wx, wy, isInWater(wx, wy) ? '#c8f2f9' : '#d7ebbf', 5, 38);
       return;
     }
 
@@ -681,29 +669,27 @@
       state.score += gained;
       state.purity = Math.min(100, state.purity + target.heal);
 
-      // Tiny scan cooldown bonus at strong streaks
       if (state.streak > 0 && state.streak % 4 === 0 && state.scanCooldown > 0) {
         state.scanCooldown = Math.max(0, state.scanCooldown - 1.5);
       }
 
       const burstColor =
         target.kind === 'oil' ? '#63d2d6' : target.kind === 'barrel' ? '#a6e068' : '#fef08a';
-      spawnBurst(target.x, target.y, burstColor, 14, 150);
+      spawnBurst(target.x, target.y, burstColor, 13, 120);
       spawnFloater(
         target.x,
-        target.y - 14,
+        target.y - 12,
         mult > 1 ? `+${gained} ${target.label} ×${mult}` : `+${gained} ${target.label}`,
         '#144d33'
       );
 
-      // Flying recycling orb toward score pill
       state.orbs.push({
         startX: target.x,
         startY: target.y,
-        ctrlX: (target.x + 280) * 0.5,
-        ctrlY: Math.min(target.y, 120) - 70,
-        endX: 255,
-        endY: 36,
+        ctrlX: (target.x + 210) * 0.5,
+        ctrlY: Math.max(20, Math.min(target.y, 90) - 55),
+        endX: 195,
+        endY: 12,
         t: 0,
         color: '#2e8b57',
       });
@@ -713,7 +699,6 @@
       audio.playClean(state.streak);
       updateHUD();
     } else {
-      // Protected wildlife/flora
       state.mistakes += 1;
       state.streak = 0;
       state.purity = Math.max(0, state.purity - 6);
@@ -721,8 +706,8 @@
       if (!reducedMotion) state.shake = 0.22;
       state.flashBad = 0.26;
 
-      spawnBurst(target.x, target.y, '#ffbf69', 8, 80);
-      spawnFloater(target.x, target.y - 22, `Protected: ${target.label}`, '#9e2a2b');
+      spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
+      spawnFloater(target.x, target.y - 18, `Protected: ${target.label}`, '#9e2a2b');
       audio.playOops();
       updateHUD();
       announce(`Careful, that is a protected ${target.label}.`);
@@ -734,15 +719,17 @@
   resumeBtn.addEventListener('click', togglePause);
   pauseRestartBtn.addEventListener('click', startGame);
   restartBtn.addEventListener('click', startGame);
+  retryBtn.addEventListener('click', startGame);
   pauseBtn.addEventListener('click', togglePause);
   muteBtn.addEventListener('click', toggleMute);
-  scanBtn.addEventListener('click', () => triggerScan(WORLD_W * 0.5, WORLD_H * 0.52));
+  scanBtn.addEventListener('click', () => triggerScan(WORLD_W * 0.5, WORLD_H * 0.5));
 
   canvas.addEventListener('pointermove', (e) => {
-    const pt = clientToWorld(e.clientX, e.clientY);
+    const pt = clientToLogical(e.clientX, e.clientY);
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
     state.pointer.inside = true;
+    updateCoordReadout();
     if (state.mode === 'playing') {
       const hit = pickEntityAt(pt.x, pt.y);
       state.hoveredId = hit ? hit.id : null;
@@ -754,19 +741,22 @@
   canvas.addEventListener('pointerleave', () => {
     state.pointer.inside = false;
     state.hoveredId = null;
+    updateCoordReadout();
   });
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
-    const pt = clientToWorld(e.clientX, e.clientY);
+    const pt = clientToLogical(e.clientX, e.clientY);
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
+    state.pointer.inside = true;
+    updateCoordReadout();
     handleWorldClick(pt.x, pt.y);
   });
 
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const pt = clientToWorld(e.clientX, e.clientY);
+    const pt = clientToLogical(e.clientX, e.clientY);
     triggerScan(pt.x, pt.y);
   });
 
@@ -789,31 +779,34 @@
     }
   });
 
-  window.addEventListener('resize', resizeCanvas);
+  // Re-fit logical 960x540 playfield whenever the window or stage container changes size
+  window.addEventListener('resize', fitCanvasToStage);
+  if ('ResizeObserver' in window) {
+    const stageObserver = new ResizeObserver(fitCanvasToStage);
+    stageObserver.observe(playfieldStage);
+  }
 
   // --- Simulation Update ---
   function update(dt) {
     state.time += dt;
 
-    // Ambient wildlife always moves smoothly (even on title screen)
     const vitality = Math.max(0.28, state.purity / 100);
     for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
       f.x += f.speed * (0.55 + vitality * 0.6) * dt;
-      if (f.x > WORLD_W + 40) f.x = -40;
+      if (f.x > WORLD_W + 30) f.x = -30;
     }
     for (let i = 0; i < birds.length; i++) {
       const b = birds[i];
       b.x += b.vx * dt;
-      b.y += Math.sin(state.time * 0.8 + b.phase) * 14 * dt;
-      if (b.x > WORLD_W + 90) {
-        b.x = -90;
-        b.y = 110 + (i * 155) % 420;
+      b.y += Math.sin(state.time * 0.8 + b.phase) * 10 * dt;
+      if (b.x > WORLD_W + 70) {
+        b.x = -70;
+        b.y = 80 + ((i * 120) % 320);
       }
     }
 
     if (state.mode !== 'playing') {
-      // Gentle idle animation for preview items
       for (let i = 0; i < state.entities.length; i++) {
         const e = state.entities[i];
         e.spawnAnim = Math.min(1, e.spawnAnim + dt * 3);
@@ -822,7 +815,6 @@
       return;
     }
 
-    // Active timer & phase progression
     state.timeLeft -= dt;
     const elapsed = PATROL_SECONDS - state.timeLeft;
     if (elapsed < 25) state.phase = 'Morning';
@@ -832,7 +824,7 @@
     if (state.phase !== state.lastPhase) {
       state.lastPhase = state.phase;
       announce(`Phase shift: ${state.phase}`);
-      spawnFloater(WORLD_W * 0.5, 165, state.phase, '#1f6b47');
+      spawnFloater(WORLD_W * 0.5, 92, state.phase, '#1f6b47');
     }
 
     if (state.scanCooldown > 0) {
@@ -840,7 +832,7 @@
     }
 
     if (state.scanPulse && state.scanPulse.active) {
-      state.scanPulse.radius += 980 * dt;
+      state.scanPulse.radius += 760 * dt;
       for (let i = 0; i < state.entities.length; i++) {
         const e = state.entities[i];
         const d = Math.hypot(e.x - state.scanPulse.x, e.y - state.scanPulse.y);
@@ -853,7 +845,6 @@
       }
     }
 
-    // Dynamic spawning ramps gently across patrol
     const pollutionCount = state.entities.reduce((n, e) => n + (e.isPollution ? 1 : 0), 0);
     const natureCount = state.entities.length - pollutionCount;
 
@@ -870,7 +861,6 @@
       state.natureTimer = 3.2 + Math.random() * 1.4;
     }
 
-    // Update entities & reserve purity pressure
     let drainPerSec = 0;
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
@@ -881,13 +871,13 @@
 
       if (e.isPollution) {
         if (e.kind === 'oil') {
-          e.growth = Math.min(1.42, e.growth + dt * 0.025);
+          e.growth = Math.min(1.4, e.growth + dt * 0.024);
         }
         drainPerSec += e.drain * (e.kind === 'oil' ? e.growth : 1);
       } else {
         if (e.kind === 'butterfly' || e.kind === 'dragonfly') {
-          e.x = e.baseX + Math.sin(e.age * 1.1 + e.driftPhase) * 26;
-          e.y = e.baseY + Math.cos(e.age * 1.6 + e.driftPhase) * 14;
+          e.x = e.baseX + Math.sin(e.age * 1.1 + e.driftPhase) * 20;
+          e.y = e.baseY + Math.cos(e.age * 1.6 + e.driftPhase) * 11;
         }
         if (e.age > e.life) {
           state.entities.splice(i, 1);
@@ -895,32 +885,28 @@
       }
     }
 
-    // Passive purity drop only noticeable when clutter piles up
     const netDrain = Math.max(0, drainPerSec - 1.15);
     state.purity = Math.max(0, Math.min(100, state.purity - netDrain * dt));
 
-    // Particles
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.life += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 170 * dt;
+      p.vy += 130 * dt;
       if (p.life >= p.maxLife) state.particles.splice(i, 1);
     }
 
-    // Recycling orbs
     for (let i = state.orbs.length - 1; i >= 0; i--) {
       const o = state.orbs[i];
-      o.t += dt * 2.1;
+      o.t += dt * 2.2;
       if (o.t >= 1) state.orbs.splice(i, 1);
     }
 
-    // Floating callouts
     for (let i = state.floaters.length - 1; i >= 0; i--) {
       const f = state.floaters[i];
       f.life += dt;
-      f.y -= 36 * dt;
+      f.y -= 28 * dt;
       if (f.life >= f.maxLife) state.floaters.splice(i, 1);
     }
 
@@ -936,15 +922,15 @@
     }
   }
 
-  // --- Rendering Helpers ---
+  // --- Rendering Helpers (exact 960 x 540 logical units) ---
   function traceRiverPath(offsetTop = 0, offsetBottom = 0) {
     ctx.beginPath();
-    for (let x = -20; x <= WORLD_W + 20; x += 28) {
+    for (let x = -16; x <= WORLD_W + 16; x += 24) {
       const y = riverCenterY(x) - riverHalfWidth(x) - offsetTop;
-      if (x === -20) ctx.moveTo(x, y);
+      if (x === -16) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    for (let x = WORLD_W + 20; x >= -20; x -= 28) {
+    for (let x = WORLD_W + 16; x >= -16; x -= 24) {
       const y = riverCenterY(x) + riverHalfWidth(x) + offsetBottom;
       ctx.lineTo(x, y);
     }
@@ -955,47 +941,47 @@
     const vitality = Math.max(0, Math.min(1, state.purity / 100));
     const golden = state.phase === 'Golden Hour' && state.mode === 'playing' ? 1 : 0;
 
-    // 1. Lush Meadow Ground (shifts slightly duller when polluted)
+    // 1. Meadow Ground
     const meadowGrad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
     meadowGrad.addColorStop(0, vitality > 0.45 ? '#66a95b' : '#6c8d55');
     meadowGrad.addColorStop(0.55, vitality > 0.45 ? '#7bc066' : '#7a9659');
     meadowGrad.addColorStop(1, vitality > 0.45 ? '#55964e' : '#58754a');
     ctx.fillStyle = meadowGrad;
-    ctx.fillRect(-120, -120, WORLD_W + 240, WORLD_H + 240);
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Subtle sunlit contour hills
+    // Subtle sunlit meadow contours
     ctx.fillStyle = 'rgba(255, 250, 210, 0.08)';
     ctx.beginPath();
-    ctx.ellipse(260, 150, 320, 115, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(200, 112, 240, 86, -0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(990, 610, 340, 125, 0.08, 0, Math.PI * 2);
+    ctx.ellipse(744, 456, 255, 92, 0.08, 0, Math.PI * 2);
     ctx.fill();
 
-    // Footpath leading across bridge
+    // Footpath across bridge
     ctx.save();
     ctx.strokeStyle = '#d3c297';
-    ctx.lineWidth = 46;
+    ctx.lineWidth = 35;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(605, -20);
-    ctx.quadraticCurveTo(640, 190, 635, riverCenterY(635));
-    ctx.quadraticCurveTo(628, 560, 665, WORLD_H + 20);
+    ctx.moveTo(454, -12);
+    ctx.quadraticCurveTo(480, 142, BRIDGE_X, riverCenterY(BRIDGE_X));
+    ctx.quadraticCurveTo(471, 420, 498, WORLD_H + 12);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(255, 249, 225, 0.35)';
-    ctx.lineWidth = 22;
+    ctx.lineWidth = 16;
     ctx.stroke();
     ctx.restore();
 
     // 2. Sandy River Bank
-    traceRiverPath(14, 14);
+    traceRiverPath(11, 11);
     ctx.fillStyle = '#d9cb9e';
     ctx.fill();
 
     // 3. Stream Water
     traceRiverPath(0, 0);
-    const waterGrad = ctx.createLinearGradient(0, 270, 0, 540);
+    const waterGrad = ctx.createLinearGradient(0, 205, 0, 405);
     if (vitality > 0.45) {
       waterGrad.addColorStop(0, '#2c9cb8');
       waterGrad.addColorStop(0.5, '#3eb9d1');
@@ -1008,15 +994,14 @@
     ctx.fillStyle = waterGrad;
     ctx.fill();
 
-    // Animated water shimmer lines clipped inside stream
+    // Fish & shimmer clipped inside stream
     ctx.save();
-    traceRiverPath(-4, -4);
+    traceRiverPath(-3, -3);
     ctx.clip();
 
-    // Fish swimming under the water surface
     for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
-      const fy = riverCenterY(f.x) + f.lane + Math.sin(state.time * 2.2 + f.phase) * 5;
+      const fy = riverCenterY(f.x) + f.lane + Math.sin(state.time * 2.2 + f.phase) * 3.8;
       ctx.save();
       ctx.translate(f.x, fy);
       ctx.fillStyle = f.color;
@@ -1024,27 +1009,26 @@
       ctx.beginPath();
       ctx.ellipse(0, 0, f.size * 1.4, f.size * 0.62, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Tail wag
-      const wag = Math.sin(state.time * 9 + f.phase) * 3.5;
+      const wag = Math.sin(state.time * 9 + f.phase) * 2.8;
       ctx.beginPath();
       ctx.moveTo(-f.size * 1.2, 0);
-      ctx.lineTo(-f.size * 2.1, -5 + wag);
-      ctx.lineTo(-f.size * 2.1, 5 + wag);
+      ctx.lineTo(-f.size * 2.1, -4 + wag);
+      ctx.lineTo(-f.size * 2.1, 4 + wag);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
 
     ctx.strokeStyle = 'rgba(222, 250, 255, 0.36)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2;
     ctx.lineCap = 'round';
-    const flow = (state.time * 42) % 120;
+    const flow = (state.time * 32) % 90;
     for (let row = -1; row <= 1; row++) {
-      for (let x = -120 + flow; x < WORLD_W + 120; x += 120) {
-        const y = riverCenterY(x) + row * 32 + Math.sin(state.time * 1.5 + x * 0.02) * 3;
+      for (let x = -90 + flow; x < WORLD_W + 90; x += 90) {
+        const y = riverCenterY(x) + row * 24 + Math.sin(state.time * 1.5 + x * 0.025) * 2.2;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + 34, y + Math.sin((x + 17) / WORLD_W * Math.PI * 1.9 - 0.55) * 4);
+        ctx.lineTo(x + 26, y + Math.sin(((x + 13) / WORLD_W) * Math.PI * 1.9 - 0.55) * 3);
         ctx.stroke();
       }
     }
@@ -1055,7 +1039,7 @@
       const r = rocks[i];
       ctx.fillStyle = 'rgba(20, 44, 28, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(r.x + 3, r.y + 6, r.rx, r.ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(r.x + 2, r.y + 4, r.rx, r.ry * 0.85, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#8e968f';
       ctx.beginPath();
@@ -1065,18 +1049,17 @@
       ctx.beginPath();
       ctx.ellipse(r.x - r.rx * 0.22, r.y - r.ry * 0.25, r.rx * 0.55, r.ry * 0.48, -0.1, 0, Math.PI * 2);
       ctx.fill();
-      // Moss cap
       ctx.fillStyle = '#4e964b';
       ctx.beginPath();
       ctx.ellipse(r.x + r.rx * 0.2, r.y - r.ry * 0.35, r.rx * 0.35, r.ry * 0.3, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 5. Wildflowers (bloom more when reserve purity is higher!)
+    // 5. Wildflowers (bloom more as Purity increases)
     for (let i = 0; i < flowers.length; i++) {
       const f = flowers[i];
       if (vitality < f.unlockAt) continue;
-      const sway = reducedMotion ? 0 : Math.sin(state.time * 2 + f.sway) * 1.8;
+      const sway = reducedMotion ? 0 : Math.sin(state.time * 2 + f.sway) * 1.4;
       ctx.save();
       ctx.translate(f.x + sway, f.y);
       ctx.fillStyle = f.color;
@@ -1094,47 +1077,44 @@
     }
 
     // 6. Wooden Footbridge
-    const by = riverCenterY(635);
-    const bh = riverHalfWidth(635) + 28;
+    const by = riverCenterY(BRIDGE_X);
+    const bh = riverHalfWidth(BRIDGE_X) + 21;
     ctx.save();
-    ctx.translate(635, by);
-    // Bridge shadow
+    ctx.translate(BRIDGE_X, by);
     ctx.fillStyle = 'rgba(13, 40, 48, 0.28)';
-    ctx.fillRect(-38, -bh + 12, 86, bh * 2 - 12);
-    // Deck planks
+    ctx.fillRect(-29, -bh + 9, 65, bh * 2 - 9);
     ctx.fillStyle = '#a46f43';
-    ctx.fillRect(-42, -bh, 84, bh * 2);
+    ctx.fillRect(-32, -bh, 64, bh * 2);
     ctx.strokeStyle = '#6f4726';
-    ctx.lineWidth = 2;
-    for (let py = -bh + 12; py < bh; py += 16) {
+    ctx.lineWidth = 1.6;
+    for (let py = -bh + 9; py < bh; py += 12) {
       ctx.beginPath();
-      ctx.moveTo(-42, py);
-      ctx.lineTo(42, py);
+      ctx.moveTo(-32, py);
+      ctx.lineTo(32, py);
       ctx.stroke();
     }
-    // Railings
     ctx.fillStyle = '#7f522e';
-    ctx.fillRect(-46, -bh, 9, bh * 2);
-    ctx.fillRect(37, -bh, 9, bh * 2);
+    ctx.fillRect(-35, -bh, 7, bh * 2);
+    ctx.fillRect(28, -bh, 7, bh * 2);
     ctx.fillStyle = '#c58f5c';
-    ctx.fillRect(-48, -bh, 13, 12);
-    ctx.fillRect(35, -bh, 13, 12);
-    ctx.fillRect(-48, bh - 12, 13, 12);
-    ctx.fillRect(35, bh - 12, 13, 12);
+    ctx.fillRect(-37, -bh, 10, 9);
+    ctx.fillRect(27, -bh, 10, 9);
+    ctx.fillRect(-37, bh - 9, 10, 9);
+    ctx.fillRect(27, bh - 9, 10, 9);
     ctx.restore();
 
-    // 7. Cattail reeds along the bank
+    // 7. Cattail reeds
     for (let i = 0; i < reeds.length; i++) {
       const r = reeds[i];
-      const sway = reducedMotion ? 0 : Math.sin(state.time * 1.9 + r.phase) * 3.5;
+      const sway = reducedMotion ? 0 : Math.sin(state.time * 1.9 + r.phase) * 2.6;
       ctx.strokeStyle = '#3d7236';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(r.x, r.y);
       ctx.quadraticCurveTo(r.x + sway * 0.5, r.y - r.h * 0.5, r.x + sway, r.y - r.h);
       ctx.stroke();
       ctx.strokeStyle = '#6f4123';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(r.x + sway * 0.72, r.y - r.h * 0.65);
@@ -1142,10 +1122,9 @@
       ctx.stroke();
     }
 
-    // 8. Golden hour warm wash (subtle)
     if (golden > 0) {
       ctx.fillStyle = 'rgba(255, 194, 102, 0.13)';
-      ctx.fillRect(-120, -120, WORLD_W + 240, WORLD_H + 240);
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
   }
 
@@ -1159,15 +1138,13 @@
     for (let i = 0; i < trees.length; i++) {
       const t = trees[i];
       const palette = treeColors[t.tint];
-      const sway = reducedMotion ? 0 : Math.sin(state.time * 1.2 + i * 1.7) * 2.2;
+      const sway = reducedMotion ? 0 : Math.sin(state.time * 1.2 + i * 1.7) * 1.8;
       ctx.save();
       ctx.translate(t.x + sway, t.y);
-      // Drop shadow
       ctx.fillStyle = 'rgba(18, 42, 24, 0.24)';
       ctx.beginPath();
-      ctx.arc(8, 12, t.r, 0, Math.PI * 2);
+      ctx.arc(6, 9, t.r, 0, Math.PI * 2);
       ctx.fill();
-      // Canopy lobes
       ctx.fillStyle = palette[0];
       ctx.beginPath();
       ctx.arc(0, 0, t.r, 0, Math.PI * 2);
@@ -1183,68 +1160,104 @@
       ctx.restore();
     }
 
-    // Passing bird silhouettes
     for (let i = 0; i < birds.length; i++) {
       const b = birds[i];
-      const flap = Math.sin(state.time * 8 + b.phase) * 7;
+      const flap = Math.sin(state.time * 8 + b.phase) * 5.2;
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.strokeStyle = 'rgba(22, 48, 38, 0.28)';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-14, flap);
-      ctx.quadraticCurveTo(-6, -8, 0, 0);
-      ctx.quadraticCurveTo(6, -8, 14, flap);
+      ctx.moveTo(-10, flap);
+      ctx.quadraticCurveTo(-4, -6, 0, 0);
+      ctx.quadraticCurveTo(4, -6, 10, flap);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Soft floating pollen / fireflies
     const glowBoost = state.phase === 'Golden Hour' ? 0.9 : 0.45;
     for (let i = 0; i < fireflies.length; i++) {
       const ff = fireflies[i];
-      const fx = ff.x + Math.sin(state.time * ff.drift + ff.phase) * 24;
-      const fy = ff.y + Math.cos(state.time * ff.drift * 1.3 + ff.phase) * 16;
+      const fx = ff.x + Math.sin(state.time * ff.drift + ff.phase) * 18;
+      const fy = ff.y + Math.cos(state.time * ff.drift * 1.3 + ff.phase) * 12;
       const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(state.time * 2.5 + ff.phase));
       ctx.fillStyle = `rgba(255, 245, 166, ${pulse * glowBoost})`;
       ctx.beginPath();
-      ctx.arc(fx, fy, 2.2 + pulse * 1.6, 0, Math.PI * 2);
+      ctx.arc(fx, fy, 1.8 + pulse * 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // --- Sprite Renderers (Original Hand-Crafted Canvas Shapes) ---
+  // Subtle carved wooden boundary brackets right at the 4 corners of 960x540
+  // so full playfield framing is immediately visible at any viewport aspect ratio.
+  function drawBoundaryMarkers() {
+    const pad = 6;
+    const arm = 22;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(247, 244, 233, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Top-left (0, 0)
+    ctx.beginPath();
+    ctx.moveTo(pad, pad + arm);
+    ctx.lineTo(pad, pad);
+    ctx.lineTo(pad + arm, pad);
+    ctx.stroke();
+
+    // Top-right (960, 0)
+    ctx.beginPath();
+    ctx.moveTo(WORLD_W - pad - arm, pad);
+    ctx.lineTo(WORLD_W - pad, pad);
+    ctx.lineTo(WORLD_W - pad, pad + arm);
+    ctx.stroke();
+
+    // Bottom-left (0, 540)
+    ctx.beginPath();
+    ctx.moveTo(pad, WORLD_H - pad - arm);
+    ctx.lineTo(pad, WORLD_H - pad);
+    ctx.lineTo(pad + arm, WORLD_H - pad);
+    ctx.stroke();
+
+    // Bottom-right (960, 540)
+    ctx.beginPath();
+    ctx.moveTo(WORLD_W - pad - arm, WORLD_H - pad);
+    ctx.lineTo(WORLD_W - pad, WORLD_H - pad);
+    ctx.lineTo(WORLD_W - pad, WORLD_H - pad - arm);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- Sprite Renderers ---
   function drawEntity(e) {
     const isHovered = e.id === state.hoveredId && state.mode === 'playing';
     const scalePop = 0.35 + 0.65 * (1 - Math.pow(1 - e.spawnAnim, 3));
-    const hoverScale = isHovered ? 1.11 : 1;
-    const bob = e.inWater && !reducedMotion ? Math.sin(state.time * 2.6 + e.driftPhase) * 2.4 : 0;
+    const hoverScale = isHovered ? 1.12 : 1;
+    const bob = e.inWater && !reducedMotion ? Math.sin(state.time * 2.6 + e.driftPhase) * 1.9 : 0;
     const wobbleAngle = e.wobble > 0 ? Math.sin(e.wobble * 24) * 0.24 : 0;
 
     ctx.save();
     ctx.translate(e.x, e.y + bob);
-    ctx.scale(scalePop * hoverScale * e.growth, scalePop * hoverScale * e.growth);
+    ctx.scale(scalePop * hoverScale * e.growth * 0.82, scalePop * hoverScale * e.growth * 0.82);
 
-    // Contact shadow
     ctx.fillStyle = e.inWater ? 'rgba(10, 50, 62, 0.22)' : 'rgba(18, 42, 24, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(0, e.kind === 'oil' ? 2 : 12, e.radius * 0.85, e.radius * 0.35, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, e.kind === 'oil' ? 2 : 12, e.radius * 1.02, e.radius * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hover ring (neutral — doesn't spoil answer until Scan is used!)
     if (isHovered) {
-      ctx.strokeStyle = 'rgba(255, 250, 224, 0.92)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255, 250, 224, 0.94)';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(0, 0, e.radius + 9, 0, Math.PI * 2);
+      ctx.arc(0, 0, e.radius * 1.25 + 8, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     ctx.rotate(e.angle + wobbleAngle);
 
     switch (e.kind) {
-      // --- POLLUTION ---
       case 'bottle': {
         ctx.fillStyle = 'rgba(205, 240, 252, 0.9)';
         ctx.strokeStyle = '#3b738f';
@@ -1253,17 +1266,14 @@
         ctx.roundRect(-10, -14, 20, 30, 6);
         ctx.fill();
         ctx.stroke();
-        // Label band
         ctx.fillStyle = '#e05a47';
         ctx.fillRect(-10, -3, 20, 9);
-        // Neck & cap
         ctx.fillStyle = 'rgba(218, 244, 255, 0.95)';
         ctx.fillRect(-5, -21, 10, 8);
         ctx.fillStyle = '#c83e2b';
         ctx.beginPath();
         ctx.roundRect(-6, -26, 12, 6, 2);
         ctx.fill();
-        // Glint
         ctx.strokeStyle = 'rgba(255,255,255,0.85)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1272,7 +1282,6 @@
         ctx.stroke();
         break;
       }
-
       case 'can': {
         ctx.fillStyle = '#c73e3a';
         ctx.strokeStyle = '#5c1a18';
@@ -1281,16 +1290,13 @@
         ctx.roundRect(-11, -15, 22, 30, 5);
         ctx.fill();
         ctx.stroke();
-        // Silver rims
         ctx.fillStyle = '#d9dee0';
         ctx.fillRect(-11, -15, 22, 5);
         ctx.fillRect(-11, 10, 22, 5);
-        // Diagonal stripe
         ctx.fillStyle = '#f8f0dc';
         ctx.fillRect(-9, -3, 18, 5);
         break;
       }
-
       case 'bag': {
         ctx.fillStyle = '#2d3740';
         ctx.strokeStyle = '#14191e';
@@ -1303,7 +1309,6 @@
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Tied ears
         ctx.beginPath();
         ctx.moveTo(-5, -14);
         ctx.lineTo(-12, -24);
@@ -1312,7 +1317,6 @@
         ctx.lineTo(5, -14);
         ctx.fill();
         ctx.stroke();
-        // Highlight crease
         ctx.strokeStyle = 'rgba(200, 215, 225, 0.45)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1321,7 +1325,6 @@
         ctx.stroke();
         break;
       }
-
       case 'battery': {
         ctx.fillStyle = '#283036';
         ctx.strokeStyle = '#101417';
@@ -1330,18 +1333,14 @@
         ctx.roundRect(-10, -14, 20, 28, 3);
         ctx.fill();
         ctx.stroke();
-        // Copper top
         ctx.fillStyle = '#d48136';
         ctx.fillRect(-9, -13, 18, 10);
-        // Terminal nub
         ctx.fillStyle = '#d9dee0';
         ctx.fillRect(-4, -18, 8, 5);
-        // Toxic leak drop
         ctx.fillStyle = '#9be54b';
         ctx.beginPath();
         ctx.arc(8, 12, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        // Bolt symbol
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
         ctx.moveTo(2, -1);
@@ -1354,9 +1353,7 @@
         ctx.fill();
         break;
       }
-
       case 'oil': {
-        // Iridescent spreading puddle
         ctx.fillStyle = 'rgba(22, 27, 34, 0.88)';
         ctx.beginPath();
         ctx.moveTo(-26, -4);
@@ -1364,7 +1361,6 @@
         ctx.bezierCurveTo(32, -8, 30, 14, 12, 18);
         ctx.bezierCurveTo(-6, 26, -26, 16, -26, -4);
         ctx.fill();
-        // Rainbow sheen swirls
         ctx.strokeStyle = 'rgba(130, 210, 225, 0.55)';
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -1377,14 +1373,11 @@
         ctx.stroke();
         break;
       }
-
       case 'barrel': {
-        // Toxic green puddle underneath
         ctx.fillStyle = 'rgba(150, 226, 70, 0.65)';
         ctx.beginPath();
         ctx.ellipse(10, 16, 18, 7, 0.1, 0, Math.PI * 2);
         ctx.fill();
-        // Steel drum body
         ctx.fillStyle = '#d98a1c';
         ctx.strokeStyle = '#5c3409';
         ctx.lineWidth = 2.2;
@@ -1392,19 +1385,15 @@
         ctx.roundRect(-16, -22, 32, 42, 6);
         ctx.fill();
         ctx.stroke();
-        // Ribs
         ctx.fillStyle = '#8b4e10';
         ctx.fillRect(-16, -8, 32, 4);
         ctx.fillRect(-16, 6, 32, 4);
-        // Dark hazard stripe
         ctx.fillStyle = '#262b2c';
         ctx.fillRect(-15, -4, 30, 10);
-        // Warning dot trio
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
         ctx.arc(0, 1, 3.4, 0, Math.PI * 2);
         ctx.fill();
-        // Top rim
         ctx.fillStyle = '#e7a944';
         ctx.beginPath();
         ctx.ellipse(0, -19, 15, 5, 0, 0, Math.PI * 2);
@@ -1412,8 +1401,6 @@
         ctx.stroke();
         break;
       }
-
-      // --- PROTECTED NATURE ---
       case 'lilypad': {
         ctx.fillStyle = '#389956';
         ctx.strokeStyle = '#1d5c31';
@@ -1424,7 +1411,6 @@
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Pink lotus blossom
         ctx.fillStyle = '#f9a8c9';
         for (let p = 0; p < 6; p++) {
           const a = (p / 6) * Math.PI * 2;
@@ -1438,7 +1424,6 @@
         ctx.fill();
         break;
       }
-
       case 'pebble': {
         ctx.fillStyle = '#8cb1b8';
         ctx.strokeStyle = '#4e6f76';
@@ -1453,34 +1438,28 @@
         ctx.fill();
         break;
       }
-
       case 'butterfly': {
         const wing = reducedMotion ? 1 : 0.55 + 0.45 * Math.abs(Math.sin(state.time * 9 + e.driftPhase));
         ctx.fillStyle = '#38bdf8';
         ctx.strokeStyle = '#0c4a6e';
         ctx.lineWidth = 1.6;
-        // Left wings
         ctx.beginPath();
         ctx.ellipse(-9 * wing, -4, 11 * wing, 9, -0.3, 0, Math.PI * 2);
         ctx.ellipse(-7 * wing, 6, 8 * wing, 6.5, 0.25, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Right wings
         ctx.beginPath();
         ctx.ellipse(9 * wing, -4, 11 * wing, 9, 0.3, 0, Math.PI * 2);
         ctx.ellipse(7 * wing, 6, 8 * wing, 6.5, -0.25, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Body
         ctx.fillStyle = '#172b36';
         ctx.beginPath();
         ctx.ellipse(0, 1, 2.5, 10, 0, 0, Math.PI * 2);
         ctx.fill();
         break;
       }
-
       case 'mushroom': {
-        // Stem
         ctx.fillStyle = '#f5eedc';
         ctx.strokeStyle = '#8d7d63';
         ctx.lineWidth = 1.8;
@@ -1488,7 +1467,6 @@
         ctx.roundRect(-6, -2, 12, 17, 4);
         ctx.fill();
         ctx.stroke();
-        // Red cap
         ctx.fillStyle = '#d14949';
         ctx.strokeStyle = '#732121';
         ctx.beginPath();
@@ -1496,7 +1474,6 @@
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Spots
         ctx.fillStyle = '#fff9ec';
         ctx.beginPath();
         ctx.arc(-6, -8, 2.8, 0, Math.PI * 2);
@@ -1505,7 +1482,6 @@
         ctx.fill();
         break;
       }
-
       case 'dragonfly': {
         const wingBeat = reducedMotion ? 0 : Math.sin(state.time * 24 + e.driftPhase) * 0.14;
         ctx.fillStyle = 'rgba(224, 252, 255, 0.78)';
@@ -1524,7 +1500,6 @@
         ctx.ellipse(9, 3, 9, 3, -0.16, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Teal-gold body
         ctx.strokeStyle = '#0f766e';
         ctx.lineWidth = 4;
         ctx.lineCap = 'round';
@@ -1542,68 +1517,61 @@
 
     ctx.restore();
 
-    // Scan reveal overlay (clean, color + shape distinction)
     if (e.scanTag > 0) {
       const alpha = Math.min(1, e.scanTag / 0.8);
       ctx.save();
       ctx.translate(e.x, e.y + bob);
       ctx.globalAlpha = alpha;
-      const r = e.radius * e.growth + 12;
+      const r = e.radius * e.growth + 8;
       if (e.isPollution) {
         ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([5, 3]);
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#991b1b';
         ctx.beginPath();
-        ctx.roundRect(-28, -r - 18, 56, 17, 9);
+        ctx.roundRect(-24, -r - 15, 48, 14, 7);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.font = '700 10px system-ui, sans-serif';
+        ctx.font = '700 9px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('REMOVE', 0, -r - 9.5);
+        ctx.fillText('REMOVE', 0, -r - 8);
       } else {
         ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = '#14532d';
         ctx.beginPath();
-        ctx.roundRect(-22, -r - 18, 44, 17, 9);
+        ctx.roundRect(-18, -r - 15, 36, 14, 7);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.font = '700 10px system-ui, sans-serif';
+        ctx.font = '700 9px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('SAFE', 0, -r - 9.5);
+        ctx.fillText('SAFE', 0, -r - 8);
       }
       ctx.restore();
     }
   }
 
   function render() {
-    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    ctx.clearRect(0, 0, view.cssW, view.cssH);
+    ctx.setTransform(renderDpr, 0, 0, renderDpr, 0, 0);
+    ctx.clearRect(0, 0, WORLD_W, WORLD_H);
 
-    // Base fill in case of letterboxing on extreme portrait screens
-    ctx.fillStyle = '#274a37';
-    ctx.fillRect(0, 0, view.cssW, view.cssH);
-
-    const shakeX = state.shake > 0 ? Math.sin(state.time * 62) * 5 * (state.shake / 0.22) : 0;
-    const shakeY = state.shake > 0 ? Math.cos(state.time * 54) * 3 * (state.shake / 0.22) : 0;
+    const shakeX = state.shake > 0 ? Math.sin(state.time * 62) * 4 * (state.shake / 0.22) : 0;
+    const shakeY = state.shake > 0 ? Math.cos(state.time * 54) * 2.5 * (state.shake / 0.22) : 0;
 
     ctx.save();
-    ctx.translate(view.offsetX + shakeX, view.offsetY + shakeY);
-    ctx.scale(view.scale, view.scale);
+    ctx.translate(shakeX, shakeY);
 
     drawEnvironment();
 
-    // Draw oil slicks underneath upright props
     for (let i = 0; i < state.entities.length; i++) {
       if (state.entities[i].kind === 'oil') drawEntity(state.entities[i]);
     }
@@ -1613,13 +1581,12 @@
 
     drawCanopyAndAtmosphere();
 
-    // Active Ranger Scan pulse wave
     if (state.scanPulse && state.scanPulse.active) {
       const p = state.scanPulse;
       const alpha = Math.max(0, 1 - p.radius / p.maxRadius);
       ctx.save();
       ctx.strokeStyle = `rgba(20, 184, 166, ${0.8 * alpha})`;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -1628,7 +1595,6 @@
       ctx.restore();
     }
 
-    // Recycling orbs flying toward HUD score
     for (let i = 0; i < state.orbs.length; i++) {
       const o = state.orbs[i];
       const u = 1 - o.t;
@@ -1636,14 +1602,13 @@
       const y = u * u * o.startY + 2 * u * o.t * o.ctrlY + o.t * o.t * o.endY;
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(x, y, 7 * (1 - o.t * 0.4), 0, Math.PI * 2);
+      ctx.arc(x, y, 5.5 * (1 - o.t * 0.4), 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = o.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
-    // Particles
     for (let i = 0; i < state.particles.length; i++) {
       const p = state.particles[i];
       const alpha = 1 - p.life / p.maxLife;
@@ -1655,30 +1620,29 @@
     }
     ctx.globalAlpha = 1;
 
-    // Floating score / feedback labels
-    ctx.font = '800 15px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '800 12px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < state.floaters.length; i++) {
       const f = state.floaters[i];
       const alpha = Math.max(0, 1 - f.life / f.maxLife);
       ctx.globalAlpha = alpha;
-      const w = ctx.measureText(f.text).width + 18;
-      ctx.fillStyle = 'rgba(250, 247, 236, 0.92)';
+      const w = ctx.measureText(f.text).width + 14;
+      ctx.fillStyle = 'rgba(250, 247, 236, 0.94)';
       ctx.beginPath();
-      ctx.roundRect(f.x - w / 2, f.y - 12, w, 24, 12);
+      ctx.roundRect(f.x - w / 2, f.y - 10, w, 20, 10);
       ctx.fill();
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, f.x, f.y + 0.5);
     }
     ctx.globalAlpha = 1;
 
-    // Gentle red vignette flash on mistake
     if (state.flashBad > 0) {
       ctx.fillStyle = `rgba(200, 75, 49, ${state.flashBad * 0.42})`;
-      ctx.fillRect(-120, -120, WORLD_W + 240, WORLD_H + 240);
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
+    drawBoundaryMarkers();
     ctx.restore();
   }
 
@@ -1706,11 +1670,12 @@
 
   // --- Init ---
   function init() {
-    resizeCanvas();
+    fitCanvasToStage();
     updateBestDisplays();
     seedLivingScene(false);
     setOverlayVisibility();
     updateHUD();
+    updateCoordReadout();
 
     if (!loopStarted) {
       loopStarted = true;
