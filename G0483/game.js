@@ -621,11 +621,18 @@
     }
   }
 
-  // --- Sound Engine (Web Audio API) ---
+  // --- Sound Engine (Web Audio API, starts strictly after user input) ---
   const audio = {
     ctx: null,
     muted: false,
+    unlocked: false,
+    cueLog: [],
+    record(cue) {
+      this.cueLog.push(cue);
+      if (this.cueLog.length > 40) this.cueLog.shift();
+    },
     unlock() {
+      this.unlocked = true;
       if (this.ctx) {
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         return;
@@ -634,7 +641,8 @@
       if (AudioCtx) this.ctx = new AudioCtx();
     },
     playFocus() {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record('focus');
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -649,7 +657,8 @@
       osc.stop(now + 0.08);
     },
     playSelect() {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record('valid-select');
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -665,7 +674,8 @@
       osc.stop(now + 0.21);
     },
     playClean(streak) {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record('valid-remove');
       const now = this.ctx.currentTime;
       const scale = [392, 440, 523.25, 587.33, 659.25, 783.99, 880];
       const baseFreq = scale[Math.min(Math.max(0, streak - 1), scale.length - 1)];
@@ -683,23 +693,28 @@
       osc.stop(now + 0.26);
     },
     playOops() {
-      if (this.muted || !this.ctx) return;
+      // Distinct short two-note descending caution cue (warning)
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record('warning');
       const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(210, now);
-      osc.frequency.exponentialRampToValueAtTime(118, now + 0.19);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.16, now + 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.24);
+      [250, 175].forEach((freq, idx) => {
+        const t = now + idx * 0.09;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.06, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.11);
+      });
     },
     playScan() {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record('scan');
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -715,7 +730,8 @@
       osc.stop(now + 0.4);
     },
     playFinish(won) {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
+      this.record(won ? 'complete-win' : 'complete-fail');
       const now = this.ctx.currentTime;
       const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [349.23, 311.13, 261.63];
       notes.forEach((freq, idx) => {
@@ -980,6 +996,7 @@
       pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
       heldKeys: Array.from(heldKeys),
       pointerDown: inputState.pointerDown,
+      audio: { unlocked: audio.unlocked, muted: audio.muted, cueLog: audio.cueLog.slice() },
       bins: state.bins.map((b) => ({
         id: b.id,
         position: { ...b.position },
