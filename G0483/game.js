@@ -376,6 +376,7 @@
   const phaseText = document.getElementById('phase-text');
   const timerText = document.getElementById('timer-text');
   const coordReadout = document.getElementById('coord-readout');
+  const ruleFeedbackEl = document.getElementById('rule-feedback');
   const stepIdentifyEl = document.getElementById('step-identify');
   const stepRemoveEl = document.getElementById('step-remove');
 
@@ -649,6 +650,10 @@
     rangerCheer: 0,
     time: 0,
     timeLeft: PATROL_SECONDS,
+    level: 1,
+    levelTotal: 5,
+    pendingAction: null, // Queued move evaluated inside update(dt)
+    lastResult: { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'init' },
     purity: 86,
     score: 0,
     bestScore: readBestScore(),
@@ -701,6 +706,10 @@
     state.shake = 0;
     state.flashBad = 0;
     state.timeLeft = PATROL_SECONDS;
+    state.level = 1;
+    state.levelTotal = OPENING_ENTITIES.filter((e) => e.isPollution).length;
+    state.pendingAction = null;
+    state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
     state.purity = 86;
     state.score = 0;
     state.cleared = 0;
@@ -724,6 +733,10 @@
       mistakes: state.mistakes,
       streak: state.streak,
       purity: Math.round(state.purity),
+      level: state.level,
+      levelTotal: state.levelTotal,
+      lastResult: { ...state.lastResult },
+      pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
       heldKeys: Array.from(heldKeys),
       pointerDown: inputState.pointerDown,
       bins: state.bins.map((b) => ({
@@ -889,86 +902,126 @@
     syncBinStates();
   }
 
+  function setRuleFeedback(text, tone = 'neutral', ok = true, reason = '') {
+    state.lastResult = { text, tone, ok, reason };
+    if (ruleFeedbackEl) {
+      ruleFeedbackEl.textContent = text;
+      ruleFeedbackEl.className = 'result-pill';
+      if (tone === 'ok') ruleFeedbackEl.classList.add('is-ok');
+      else if (tone === 'warn') ruleFeedbackEl.classList.add('is-warn');
+      else if (tone === 'select') ruleFeedbackEl.classList.add('is-select');
+    }
+  }
+
   // =========================================================================
-  // --- SHARED ACTION DISPATCHERS (Pointer AND Keyboard map to these!) ---
+  // --- SHARED ACTION DISPATCHERS (Enqueue for evaluation in update(dt)) ---
   // =========================================================================
   function actionActivateBin(bin) {
     if (state.mode !== 'playing' || !bin) return;
     audio.unlock();
     state.focusedId = bin.id;
-
-    const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
-    if (!selected) {
-      spawnFloater(bin.position.x, bin.position.y - 26, `${bin.label} bin [${bin.hotkey}]`, '#173026');
-      announce(`${bin.label} bin. Select a pollution hazard first.`);
-      return;
-    }
-
-    if (selected.pairId === bin.id) {
-      completePollutionPair(selected);
-    } else {
-      bin.flash = 0;
-      if (!reducedMotion) state.shake = 0.16;
-      audio.playOops();
-      spawnFloater(bin.position.x, bin.position.y - 28, `Use ${selected.category.toUpperCase()} bin`, '#9e2a2b');
-      announce(`Wrong bin. Use the ${selected.category} bin for ${selected.label}.`);
-    }
+    state.pendingAction = { type: 'bin', binId: bin.id };
   }
 
   function actionActivateEntity(target) {
     if (state.mode !== 'playing' || !target) return;
     audio.unlock();
     state.focusedId = target.id;
+    state.pendingAction = { type: 'entity', entityId: target.id };
+  }
 
-    // Distinguish cleaned sites from active markers & untouched nature
-    if (target.state === 'completed') {
-      spawnFloater(target.x, target.y - 20, `Cleaned site: ${target.label}`, '#14532d');
-      announce(`Already cleaned: ${target.label}.`);
+  // Evaluates the Level 1 core rules inside update(dt) using ONLY the tutorial constraints:
+  // 1) Inactive hazards stay locked until the first marked pair completes.
+  // 2) Active pollution marker: idle -> selected -> completed (via re-action or matching bin).
+  // 3) Wrong bin or already cleaned site fails safely without scoring.
+  // 4) Untouched natural feature fails the protection rule (purity -6, streak reset).
+  function processPendingActionInUpdate() {
+    const act = state.pendingAction;
+    if (!act || state.mode !== 'playing') return;
+    state.pendingAction = null;
+
+    if (act.type === 'bin') {
+      const bin = state.bins.find((b) => b.id === act.binId);
+      if (!bin) return;
+
+      const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
+      if (!selected) {
+        setRuleFeedback(`Select a hazard before ${bin.label}`, 'warn', false, 'no-selection');
+        spawnFloater(bin.position.x, bin.position.y - 26, `Select hazard first`, '#173026');
+        announce(`${bin.label} bin. Select a pollution hazard first.`);
+        return;
+      }
+
+      if (selected.pairId === bin.id) {
+        completePollutionPair(selected);
+      } else {
+        bin.flash = 0;
+        if (!reducedMotion) state.shake = 0.16;
+        audio.playOops();
+        const msg = `Wrong bin — use ${selected.category.toUpperCase()}`;
+        setRuleFeedback(msg, 'warn', false, 'wrong-bin');
+        spawnFloater(bin.position.x, bin.position.y - 28, msg, '#9e2a2b');
+        announce(`Wrong bin. Use the ${selected.category} bin for ${selected.label}.`);
+      }
       return;
     }
 
-    if (target.state === 'inactive') {
-      target.wobble = 0.65;
-      spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
-      announce('That hazard is inactive until you complete the first marked pair.');
-      return;
-    }
+    if (act.type === 'entity') {
+      const target = state.entities.find((e) => e.id === act.entityId);
+      if (!target) return;
 
-    if (target.isPollution) {
-      if (target.state === 'idle') {
-        selectEntity(target);
-        audio.playSelect();
-        spawnBurst(target.x, target.y, '#fbbf24', 10, 72);
-        spawnFloater(target.x, target.y - 28, `Selected: ${target.label}`, '#9a3412');
-        if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
-          state.tutorialStep = 'remove';
-          announce('Selected! Press Enter/Space or click again (or press 1 / blue bin) to recycle.', true);
-        } else {
-          announce(`Selected ${target.label}. Match ${target.category} bin.`);
+      if (target.state === 'completed') {
+        setRuleFeedback(`Cleaned site: ${target.label}`, 'ok', false, 'already-cleaned');
+        spawnFloater(target.x, target.y - 20, `Cleaned site: ${target.label}`, '#14532d');
+        announce(`Already cleaned: ${target.label}.`);
+        return;
+      }
+
+      if (target.state === 'inactive') {
+        target.wobble = 0.65;
+        setRuleFeedback('Locked — clear marked bottle first', 'warn', false, 'inactive-hazard');
+        spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
+        announce('That hazard is inactive until you complete the first marked pair.');
+        return;
+      }
+
+      if (target.isPollution) {
+        if (target.state === 'idle') {
+          selectEntity(target);
+          audio.playSelect();
+          spawnBurst(target.x, target.y, '#fbbf24', 10, 72);
+          setRuleFeedback(`Selected ${target.label} → ${target.category.toUpperCase()} bin`, 'select', true, 'selected');
+          spawnFloater(target.x, target.y - 28, `Selected: ${target.label}`, '#9a3412');
+          if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
+            state.tutorialStep = 'remove';
+            announce('Selected! Press Enter/Space or click again (or press 1 / blue bin) to recycle.', true);
+          } else {
+            announce(`Selected ${target.label}. Match ${target.category} bin.`);
+          }
+          updateHUD();
+          return;
         }
+
+        if (target.state === 'selected') {
+          completePollutionPair(target);
+          return;
+        }
+      } else {
+        state.mistakes += 1;
+        state.streak = 0;
+        state.purity = Math.max(0, state.purity - 6);
+        target.wobble = 1;
+        if (!reducedMotion) state.shake = 0.22;
+        state.flashBad = 0.26;
+        clearSelection();
+
+        spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
+        setRuleFeedback(`Protected: ${target.label} (-6%)`, 'warn', false, 'protected-nature');
+        spawnFloater(target.x, target.y - 18, `Untouched nature: ${target.label}`, '#9e2a2b');
+        audio.playOops();
         updateHUD();
-        return;
+        announce(`Careful, that is an untouched natural feature: ${target.label}.`);
       }
-
-      if (target.state === 'selected') {
-        completePollutionPair(target);
-        return;
-      }
-    } else {
-      // Untouched natural feature accidentally triggered
-      state.mistakes += 1;
-      state.streak = 0;
-      state.purity = Math.max(0, state.purity - 6);
-      target.wobble = 1;
-      if (!reducedMotion) state.shake = 0.22;
-      state.flashBad = 0.26;
-      clearSelection();
-
-      spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
-      spawnFloater(target.x, target.y - 18, `Untouched nature: ${target.label}`, '#9e2a2b');
-      audio.playOops();
-      updateHUD();
-      announce(`Careful, that is an untouched natural feature: ${target.label}.`);
     }
   }
 
@@ -998,9 +1051,11 @@
     if (!target) {
       audio.unlock();
       if (isNearStaticObstacle(wx, wy, 4)) {
+        setRuleFeedback('Static landmark — not pollution', 'neutral', false, 'landmark');
         spawnFloater(wx, wy - 10, 'Reserve landmark', '#355246');
       } else {
         clearSelection();
+        setRuleFeedback('Missed marker — click inside ring', 'neutral', false, 'miss');
         spawnBurst(wx, wy, isInWater(wx, wy) ? '#d6f4fa' : '#e2efd0', 5, 34);
       }
       return;
@@ -1158,11 +1213,8 @@
       comboBadge.hidden = true;
     }
 
-    const totalSec = Math.max(0, Math.ceil(state.timeLeft));
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    timerText.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
-    phaseText.textContent = state.tutorialStep === 'active' ? state.phase : 'Training';
+    timerText.textContent = `${state.cleared}/${state.levelTotal}`;
+    phaseText.textContent = state.tutorialStep === 'active' ? 'Level 1' : 'Tutorial';
 
     const cooling = state.scanCooldown > 0;
     scanBtn.setAttribute('aria-disabled', String(cooling));
@@ -1170,6 +1222,14 @@
     scanCooldownEl.style.width = cooling
       ? `${((SCAN_COOLDOWN - state.scanCooldown) / SCAN_COOLDOWN) * 100}%`
       : '0%';
+
+    if (ruleFeedbackEl) {
+      ruleFeedbackEl.textContent = state.lastResult.text;
+      ruleFeedbackEl.className = 'result-pill';
+      if (state.lastResult.tone === 'ok') ruleFeedbackEl.classList.add('is-ok');
+      else if (state.lastResult.tone === 'warn') ruleFeedbackEl.classList.add('is-warn');
+      else if (state.lastResult.tone === 'select') ruleFeedbackEl.classList.add('is-select');
+    }
 
     updateStepperUI();
   }
@@ -1367,12 +1427,18 @@
       state.hintRemoved = true;
       state.tutorialTargetId = null;
       activateWaitingHazards();
-      announce('Removed and recycled! Patrol is now live — select hazards and match their bin.', true);
+      setRuleFeedback(`Recycled ${target.label} → 1/${state.levelTotal}`, 'ok', true, 'tutorial-complete');
+      announce('Removed and recycled! Level 1 live — clear the remaining hazards.', true);
     } else {
+      setRuleFeedback(`Recycled ${target.label} → ${bin.label}`, 'ok', true, 'recycled');
       announce(`Recycled ${target.label} into ${bin.label} bin.`);
     }
 
     updateHUD();
+
+    if (state.cleared >= state.levelTotal) {
+      endGame(true);
+    }
   }
 
   // --- Event Wiring (Pointer & Keyboard map to the exact same action* functions!) ---
@@ -1572,6 +1638,9 @@
 
     if (state.mode !== 'playing') return;
 
+    // Evaluate queued Level 1 core rule action inside the existing update(dt) function
+    processPendingActionInUpdate();
+
     const activePlay = state.tutorialStep === 'active';
 
     if (state.scanCooldown > 0) {
@@ -1593,59 +1662,14 @@
       }
     }
 
-    let drainPerSec = 0;
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
       if (e.scanTag > 0) e.scanTag = Math.max(0, e.scanTag - dt);
-
-      if (e.isPollution) {
-        if ((e.state === 'idle' || e.state === 'selected') && activePlay) {
-          if (e.kind === 'oil') {
-            e.growth = Math.min(1.36, e.growth + dt * 0.022);
-          }
-          drainPerSec += e.drain * (e.kind === 'oil' ? e.growth : 1);
-        }
-        if (e.state === 'completed' && !e.isTutorialTarget && e.id.startsWith('dyn-') && state.time - e.completedAt > 3.6) {
-          state.entities.splice(i, 1);
-        }
-      } else if (activePlay && !e.persistent && e.age > e.life) {
-        state.entities.splice(i, 1);
-      }
     }
 
+    // Level 1 keeps ONLY the tutorial constraints: no surprise extra hazard types or unannounced drain.
     if (activePlay) {
-      state.timeLeft -= dt;
-      const elapsed = PATROL_SECONDS - state.timeLeft;
-      if (elapsed < 25) state.phase = 'Morning';
-      else if (elapsed < 50) state.phase = 'Midday';
-      else state.phase = 'Golden Hour';
-
-      if (state.phase !== state.lastPhase) {
-        state.lastPhase = state.phase;
-        announce(`Phase shift: ${state.phase}`);
-        spawnFloater(WORLD_W * 0.5, 92, state.phase, '#1f6b47');
-      }
-
-      const activePollution = state.entities.filter(
-        (e) => e.isPollution && (e.state === 'idle' || e.state === 'selected')
-      ).length;
-      const activeNature = state.entities.filter((e) => !e.isPollution).length;
-      const difficulty = 1 + (elapsed / PATROL_SECONDS) * 0.65;
-
-      state.spawnTimer -= dt;
-      if (state.spawnTimer <= 0 && activePollution < 8) {
-        spawnDynamicEntity(true);
-        state.spawnTimer = Math.max(1.4, 2.95 / difficulty);
-      }
-
-      state.natureTimer -= dt;
-      if (state.natureTimer <= 0 && activeNature < 7) {
-        spawnDynamicEntity(false);
-        state.natureTimer = 3.6 + Math.random() * 1.4;
-      }
-
-      const netDrain = Math.max(0, drainPerSec - 1.15);
-      state.purity = Math.max(0, Math.min(100, state.purity - netDrain * dt));
+      state.phase = 'Level 1';
     }
 
     for (let i = state.particles.length - 1; i >= 0; i--) {
@@ -1675,12 +1699,8 @@
 
     updateHUD();
 
-    if (activePlay) {
-      if (state.purity <= 0) {
-        endGame(false);
-      } else if (state.timeLeft <= 0) {
-        endGame(true);
-      }
+    if (activePlay && state.purity <= 0) {
+      endGame(false);
     }
   }
 
