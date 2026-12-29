@@ -488,19 +488,6 @@ kbd {
   flex-shrink: 0;
 }
 
-.coord-readout {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.74rem;
-  font-variant-numeric: tabular-nums;
-  color: rgba(247, 244, 233, 0.8);
-  padding: 0.25rem 0.55rem;
-  border-radius: 999px;
-  background: rgba(12, 28, 20, 0.35);
-  border: 1px solid rgba(247, 244, 233, 0.12);
-  min-inline-size: 9ch;
-  text-align: center;
-}
-
 .result-pill {
   max-inline-size: 28ch;
   padding: 0.26rem 0.65rem;

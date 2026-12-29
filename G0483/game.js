@@ -544,7 +544,6 @@
   const comboBadge = document.getElementById('combo-badge');
   const phaseText = document.getElementById('phase-text');
   const elapsedText = document.getElementById('elapsed-text');
-  const coordReadout = document.getElementById('coord-readout');
   const ruleFeedbackEl = document.getElementById('rule-feedback');
   const stepIdentifyEl = document.getElementById('step-identify');
   const stepRemoveEl = document.getElementById('step-remove');
@@ -1024,7 +1023,7 @@
     };
   }
 
-  window.verdantWatchSnapshot = getArrangementSnapshot;
+  // Clean release: no global debug hook exposed
 
   function announce(message, force = false) {
     const now = performance.now();
@@ -1602,18 +1601,7 @@
   }
 
   function updateCoordReadout() {
-    if (inputState.lastInputMode === 'keyboard') {
-      const f = findFocusTargetById(state.focusedId);
-      if (f) {
-        coordReadout.textContent = `${Math.round(f.x)}, ${Math.round(f.y)}`;
-        return;
-      }
-    }
-    if (state.pointer.inside) {
-      coordReadout.textContent = `${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)}`;
-    } else {
-      coordReadout.textContent = `${WORLD_W}×${WORLD_H}`;
-    }
+    // Debug coordinate overlay removed for static release
   }
 
   function setOverlayVisibility() {
@@ -2109,8 +2097,8 @@
       ) {
         const spdScale = (activeConfig.tuning && activeConfig.tuning.driftSpeedScale) || 1;
         const ampScale = (activeConfig.tuning && activeConfig.tuning.driftAmpScale) || 1;
-        e.x = e.baseX + Math.sin(e.age * e.drift.speed * spdScale + e.driftPhase) * e.drift.ax * ampScale;
-        e.y = e.baseY + Math.cos(e.age * e.drift.speed * spdScale * 0.8 + e.driftPhase) * e.drift.ay * ampScale;
+        e.x = e.baseX + Math.sin(e.age * e.drift.speed * spdScale) * e.drift.ax * ampScale;
+        e.y = e.baseY + Math.sin(e.age * e.drift.speed * spdScale * 0.8) * e.drift.ay * ampScale;
       }
     }
 
@@ -3599,7 +3587,6 @@
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    drawBoundaryMarkers();
     ctx.restore();
   }
 
