@@ -36,6 +36,9 @@
     dynamicDriftPrecision: true,
     dualSimultaneousBonusWindowSec: 8.0,
     dualPairBonusPoints: 50,
+    dualTargetAId: 'l2-battery-1',
+    dualTargetBId: 'l2-oil-1',
+    overlapWindowSec: 8.0,
   });
 
   // --- Separate Level Configurations (Level 1 original setup preserved verbatim) ---
@@ -504,6 +507,11 @@
   const nextLevelBtn = document.getElementById('next-level-btn');
   const retryBtn = document.getElementById('retry-btn');
   const brandMark = document.getElementById('brand-mark');
+  const dualPanel = document.getElementById('dual-panel');
+  const dualAEl = document.getElementById('dual-a');
+  const dualBEl = document.getElementById('dual-b');
+  const overlapFill = document.getElementById('overlap-fill');
+  const overlapText = document.getElementById('overlap-text');
   const scanBtn = document.getElementById('scan-btn');
   const scanLabel = document.getElementById('scan-label');
   const scanCooldownEl = document.getElementById('scan-cooldown');
@@ -809,6 +817,17 @@
     completedIds: new Set(),
     constraints: null,
     dualBonusWindow: 0,
+    // Separate tracked states for Level 2 dual simultaneous targets + overlap window
+    dualTargets: {
+      active: false,
+      aId: 'l2-battery-1',
+      bId: 'l2-oil-1',
+      aState: 'idle', // 'idle' | 'selected' | 'satisfied' | 'expired'
+      bState: 'idle',
+      overlapMax: 8.0,
+      overlapRemaining: 0,
+      pairLocked: false,
+    },
     lastResult: { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'init' },
     purity: 86,
     score: 0,
@@ -879,6 +898,16 @@
     if (cfg.isTutorial) {
       state.constraints = null;
       state.dualBonusWindow = 0;
+      state.dualTargets = {
+        active: false,
+        aId: LEVEL2_CONSTRAINTS.dualTargetAId,
+        bId: LEVEL2_CONSTRAINTS.dualTargetBId,
+        aState: 'idle',
+        bState: 'idle',
+        overlapMax: LEVEL2_CONSTRAINTS.overlapWindowSec,
+        overlapRemaining: 0,
+        pairLocked: false,
+      };
       state.tutorialStep = 'identify';
       state.hintRemoved = false;
       state.tutorialTargetId = 'poll-bottle-1';
@@ -889,6 +918,16 @@
     } else {
       state.constraints = LEVEL2_CONSTRAINTS;
       state.dualBonusWindow = 0;
+      state.dualTargets = {
+        active: true,
+        aId: LEVEL2_CONSTRAINTS.dualTargetAId,
+        bId: LEVEL2_CONSTRAINTS.dualTargetBId,
+        aState: 'idle',
+        bState: 'idle',
+        overlapMax: LEVEL2_CONSTRAINTS.overlapWindowSec,
+        overlapRemaining: 0,
+        pairLocked: false,
+      };
       state.tutorialStep = 'active';
       state.hintRemoved = true;
       state.tutorialTargetId = null;
@@ -919,6 +958,7 @@
       completedIds: Array.from(state.completedIds),
       constraints: state.constraints ? { ...state.constraints } : null,
       dualBonusWindow: state.dualBonusWindow,
+      dualTargets: { ...state.dualTargets },
       pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
       heldKeys: Array.from(heldKeys),
       pointerDown: inputState.pointerDown,
@@ -1052,6 +1092,39 @@
   }
 
   // --- Selection & Bin State Sync ---
+  function syncDualTargetStates() {
+    if (!state.dualTargets.active || state.dualTargets.pairLocked) return;
+    const entA = state.entities.find((e) => e.id === state.dualTargets.aId);
+    const entB = state.entities.find((e) => e.id === state.dualTargets.bId);
+    if (entA) {
+      if (entA.state === 'completed') state.dualTargets.aState = 'satisfied';
+      else if (entA.state === 'selected') state.dualTargets.aState = 'selected';
+      else if (state.dualTargets.aState !== 'expired') state.dualTargets.aState = 'idle';
+    }
+    if (entB) {
+      if (entB.state === 'completed') state.dualTargets.bState = 'satisfied';
+      else if (entB.state === 'selected') state.dualTargets.bState = 'selected';
+      else if (state.dualTargets.bState !== 'expired') state.dualTargets.bState = 'idle';
+    }
+    if (state.dualTargets.aState === 'satisfied' && state.dualTargets.bState === 'satisfied') {
+      state.dualTargets.pairLocked = true;
+      state.dualTargets.overlapRemaining = 0;
+    }
+  }
+
+  function resetSingleDualTargetOnExpiry(entId) {
+    const ent = state.entities.find((e) => e.id === entId);
+    if (!ent || ent.state !== 'completed') return;
+    ent.state = 'idle';
+    ent.completedAt = null;
+    state.completedIds.delete(ent.id);
+    const bin = state.bins.find((b) => b.id === ent.pairId);
+    if (bin && bin.count > 0) bin.count -= 1;
+    if (state.cleared > 0) state.cleared -= 1;
+    spawnBurst(ent.x, ent.y, '#ef4444', 10, 80);
+    spawnFloater(ent.x, ent.y - 24, 'Overlap expired — re-armed!', '#991b1b');
+  }
+
   function syncBinStates() {
     const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
     for (let i = 0; i < state.bins.length; i++) {
@@ -1064,6 +1137,7 @@
         b.state = 'idle';
       }
     }
+    syncDualTargetStates();
   }
 
   function clearSelection() {
@@ -1428,6 +1502,34 @@
       ? (state.tutorialStep === 'active' ? 'Level 1' : 'Tutorial')
       : activeConfig.label;
 
+    if (dualPanel) {
+      dualPanel.hidden = !state.dualTargets.active;
+      if (state.dualTargets.active) {
+        const dtState = state.dualTargets;
+        const setDualBadge = (el, label, st) => {
+          if (!el) return;
+          el.textContent = `${label}: ${st.toUpperCase()}`;
+          el.className = 'dual-tag';
+          if (st === 'selected') el.classList.add('is-selected');
+          else if (st === 'satisfied') el.classList.add('is-satisfied');
+          else if (st === 'expired') el.classList.add('is-expired');
+        };
+        setDualBadge(dualAEl, 'A', dtState.aState);
+        setDualBadge(dualBEl, 'B', dtState.bState);
+        if (dtState.pairLocked) {
+          if (overlapFill) overlapFill.style.width = '100%';
+          if (overlapText) overlapText.textContent = 'SYNCED';
+        } else if (dtState.overlapRemaining > 0) {
+          const pct = Math.max(0, Math.min(100, (dtState.overlapRemaining / dtState.overlapMax) * 100));
+          if (overlapFill) overlapFill.style.width = `${pct}%`;
+          if (overlapText) overlapText.textContent = `${dtState.overlapRemaining.toFixed(1)}s`;
+        } else {
+          if (overlapFill) overlapFill.style.width = '100%';
+          if (overlapText) overlapText.textContent = `${dtState.overlapMax.toFixed(1)}s`;
+        }
+      }
+    }
+
     const cooling = state.scanCooldown > 0;
     scanBtn.setAttribute('aria-disabled', String(cooling));
     scanLabel.textContent = cooling ? `${Math.ceil(state.scanCooldown)}s` : 'Scan';
@@ -1639,6 +1741,24 @@
     state.score += gained;
     if (state.constraints) {
       state.dualBonusWindow = state.constraints.dualSimultaneousBonusWindowSec;
+    }
+
+    // Track Level 2 dual simultaneous target overlap window
+    if (state.dualTargets.active && !state.dualTargets.pairLocked) {
+      const isA = target.id === state.dualTargets.aId;
+      const isB = target.id === state.dualTargets.bId;
+      if (isA || isB) {
+        syncDualTargetStates();
+        if (state.dualTargets.pairLocked) {
+          setRuleFeedback('Dual targets SYNCED inside overlap!', 'ok', true, 'dual-synced');
+          announce('Both simultaneous dual targets satisfied within the overlap window.', true);
+        } else {
+          state.dualTargets.overlapRemaining = state.dualTargets.overlapMax;
+          const otherLabel = isA ? 'B (Oil Slick)' : 'A (Battery)';
+          setRuleFeedback(`Overlap ${state.dualTargets.overlapMax.toFixed(0)}s — clear ${otherLabel}!`, 'select', true, 'dual-overlap');
+          announce(`One dual target cleared. Clear ${otherLabel} within ${state.dualTargets.overlapMax} seconds.`);
+        }
+      }
     }
     state.purity = Math.min(100, state.purity + target.heal);
     state.rangerCheer = 0.85;
@@ -1922,6 +2042,25 @@
       state.dualBonusWindow = Math.max(0, state.dualBonusWindow - dt);
     }
 
+    // Dual simultaneous target overlap countdown (only while exactly ONE of A/B is satisfied)
+    if (state.dualTargets.active && !state.dualTargets.pairLocked) {
+      const aDone = state.dualTargets.aState === 'satisfied';
+      const bDone = state.dualTargets.bState === 'satisfied';
+      if (aDone !== bDone) {
+        state.dualTargets.overlapRemaining = Math.max(0, state.dualTargets.overlapRemaining - dt);
+        if (state.dualTargets.overlapRemaining <= 0) {
+          if (aDone) resetSingleDualTargetOnExpiry(state.dualTargets.aId);
+          if (bDone) resetSingleDualTargetOnExpiry(state.dualTargets.bId);
+          syncDualTargetStates();
+          state.dualTargets.aState = aDone ? 'expired' : state.dualTargets.aState;
+          state.dualTargets.bState = bDone ? 'expired' : state.dualTargets.bState;
+          setRuleFeedback('Overlap expired — clear BOTH targets together!', 'warn', false, 'dual-expired');
+          announce('Overlap window expired. First target re-armed; clear both together.');
+          updateHUD();
+        }
+      }
+    }
+
     // Evaluate queued Level 1 core rule action inside the existing update(dt) function
     processPendingActionInUpdate();
 
@@ -1983,13 +2122,15 @@
 
     updateHUD();
 
-    // Detect Level 1 success & stated failure condition directly from live play state
+    // Detect Level 1 & Level 2 success strictly from play state
+    // (In Level 2, BOTH dual simultaneous targets must be locked/satisfied!)
     const pollutionItems = state.entities.filter((e) => e.isPollution);
     const allHazardsCleaned =
       pollutionItems.length === state.levelTotal &&
       pollutionItems.every((e) => e.state === 'completed');
+    const dualRequirementMet = !state.dualTargets.active || state.dualTargets.pairLocked;
 
-    if (allHazardsCleaned) {
+    if (allHazardsCleaned && dualRequirementMet) {
       endGame(
         true,
         `All ${state.levelTotal} pollution hazards identified, removed, and sorted in ${formatElapsed(state.elapsedSeconds)}.`
