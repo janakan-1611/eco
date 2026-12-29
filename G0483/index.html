@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Verdant Watch — G0483 Nature Reserve Game</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231f6b47'/%3E%3Cpath fill='%23f7f4e9' d='M17 7c-7 1.5-9.5 6.2-11.2 10.6l1.7.6.8-2c.4.2.9.3 1.2.3 5.2 0 7.5-10.5 7.5-9.5Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="game-shell" id="game-shell">
+    <canvas
+      id="game-canvas"
+      width="1280"
+      height="720"
+      role="img"
+      aria-label="Verdant Watch natural reserve game field. Identify and click pollution items to remove them while protecting wildlife and plants."
+    >
+      Your browser does not support the HTML5 canvas element.
+    </canvas>
+
+    <header class="hud" id="hud" aria-label="Game status and controls" inert>
+      <div class="hud-group hud-left">
+        <div class="hud-pill purity-pill" aria-label="Reserve purity">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z"/>
+          </svg>
+          <div class="purity-track" role="progressbar" id="purity-bar" aria-label="Reserve purity percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82">
+            <div class="purity-fill" id="purity-fill"></div>
+          </div>
+          <span class="hud-value" id="purity-text">82%</span>
+        </div>
+
+        <div class="hud-pill score-pill">
+          <span class="hud-label">Score</span>
+          <span class="hud-value" id="score-text">0</span>
+          <span class="combo-badge" id="combo-badge" hidden>×2</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-pill timer-pill">
+          <span class="phase-tag" id="phase-text">Morning</span>
+          <span class="hud-value timer-value" id="timer-text">1:15</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <button type="button" class="hud-btn scan-btn" id="scan-btn" aria-describedby="scan-hint">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+          </svg>
+          <span class="btn-label" id="scan-label">Scan</span>
+          <span class="scan-cooldown" id="scan-cooldown" aria-hidden="true"></span>
+        </button>
+        <span id="scan-hint" class="visually-hidden">Press Space or right-click to reveal pollution hazards briefly.</span>
+
+        <button type="button" class="hud-btn icon-btn" id="pause-btn" aria-label="Pause patrol" aria-pressed="false">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" id="pause-icon">
+            <rect x="6" y="4" width="4" height="16" rx="1"/>
+            <rect x="14" y="4" width="4" height="16" rx="1"/>
+          </svg>
+        </button>
+
+        <button type="button" class="hud-btn icon-btn" id="mute-btn" aria-label="Toggle sound effects" aria-pressed="false">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" id="sound-icon">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <aside class="field-legend" id="field-legend" aria-label="Quick field guide" hidden>
+      <span class="legend-chip legend-remove">Remove: bottles, cans, oil, barrels, bags, batteries</span>
+      <span class="legend-chip legend-keep">Protect: butterflies, lilies, pebbles, mushrooms, dragonflies</span>
+      <span class="legend-chip legend-key"><kbd>Space</kbd> Scan</span>
+    </aside>
+
+    <main class="overlay-layer" id="overlay-layer">
+      <!-- Title Overlay -->
+      <section class="card start-card" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="game-title">
+        <div class="eyebrow">G0483 · Reserve Patrol</div>
+        <h1 id="game-title">Verdant Watch</h1>
+        <p class="subtitle">
+          Spot and clear pollution from Willowbend Reserve while leaving native wildlife and flora undisturbed.
+        </p>
+
+        <ul class="guide-grid" aria-label="How to identify items">
+          <li class="guide-item is-hazard">
+            <span class="guide-dot" aria-hidden="true"></span>
+            <div>
+              <strong>Remove pollution</strong>
+              <span>Plastic bottles, crushed cans, oil slicks, toxic barrels, trash bags, leaking batteries.</span>
+            </div>
+          </li>
+          <li class="guide-item is-safe">
+            <span class="guide-dot" aria-hidden="true"></span>
+            <div>
+              <strong>Protect nature</strong>
+              <span>Blue butterflies, lotus lilies, smooth pebbles, woodland mushrooms, dragonflies.</span>
+            </div>
+          </li>
+          <li class="guide-item is-scan">
+            <span class="guide-dot" aria-hidden="true"></span>
+            <div>
+              <strong>Use Ranger Scan</strong>
+              <span>Click <strong>Scan</strong> or press <kbd>Space</kbd> to pulse a field check across the reserve.</span>
+            </div>
+          </li>
+        </ul>
+
+        <div class="action-row">
+          <button type="button" class="primary-btn" id="start-btn">
+            Start Patrol
+          </button>
+          <span class="best-pill" id="menu-best" hidden>Best: <strong id="menu-best-value">0</strong></span>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="card compact-card" id="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="eyebrow">Patrol Paused</div>
+        <h2 id="pause-title">Take a Breath</h2>
+        <p class="subtitle">The reserve is holding steady while you rest.</p>
+        <div class="action-row">
+          <button type="button" class="primary-btn" id="resume-btn">Resume</button>
+          <button type="button" class="secondary-btn" id="pause-restart-btn">Restart</button>
+        </div>
+      </section>
+
+      <!-- End Summary Overlay -->
+      <section class="card summary-card" id="end-screen" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+        <div class="eyebrow" id="end-eyebrow">Patrol Complete</div>
+        <h2 id="end-title">Reserve Restored!</h2>
+        <p class="subtitle" id="end-subtitle">The stream is clear and wildflowers are blooming again.</p>
+
+        <dl class="stats-grid">
+          <div class="stat-box">
+            <dt>Score</dt>
+            <dd id="stat-score">0</dd>
+          </div>
+          <div class="stat-box">
+            <dt>Removed</dt>
+            <dd id="stat-cleared">0</dd>
+          </div>
+          <div class="stat-box">
+            <dt>Accuracy</dt>
+            <dd id="stat-accuracy">100%</dd>
+          </div>
+          <div class="stat-box">
+            <dt>Best Streak</dt>
+            <dd id="stat-streak">0</dd>
+          </div>
+        </dl>
+
+        <div class="action-row">
+          <button type="button" class="primary-btn" id="restart-btn">Play Again</button>
+          <span class="best-pill">Best: <strong id="end-best-value">0</strong></span>
+        </div>
+      </section>
+    </main>
+
+    <div class="visually-hidden" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
