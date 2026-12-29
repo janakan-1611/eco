@@ -518,6 +518,7 @@
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const restartBtn = document.getElementById('restart-btn');
   const nextLevelBtn = document.getElementById('next-level-btn');
+  const playAgainBtn = document.getElementById('play-again-btn');
   const retryBtn = document.getElementById('retry-btn');
   const brandMark = document.getElementById('brand-mark');
   const dualPanel = document.getElementById('dual-panel');
@@ -831,6 +832,7 @@
   const state = {
     mode: 'menu', // 'menu' | 'playing' | 'paused' | 'victory' | 'gameover'
     endCallCount: 0, // Guarantees strictly one result triggers per run
+    rafStartCount: 0, // Verifies single requestAnimationFrame loop never duplicates
     tutorialStep: 'identify', // 'identify' | 'remove' | 'active'
     hintRemoved: false,
     tutorialTargetId: 'poll-bottle-1',
@@ -984,6 +986,7 @@
       streak: state.streak,
       mode: state.mode,
       endCallCount: state.endCallCount,
+      rafStartCount: state.rafStartCount,
       purity: Math.round(state.purity),
       level: state.level,
       levelTotal: state.levelTotal,
@@ -1694,7 +1697,11 @@
     if (nextLevelBtn) {
       nextLevelBtn.hidden = !hasNextLevel;
     }
-    restartBtn.textContent = won && !hasNextLevel ? 'Play Level 1' : 'Retry Level';
+    if (playAgainBtn) {
+      // Play Again restores the Level 1 tutorial from Level 2 win/loss
+      playAgainBtn.hidden = state.level === 1 && !won ? true : !(state.level === 2 || (won && !hasNextLevel));
+    }
+    restartBtn.textContent = `Retry Level ${state.level}`;
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -1703,7 +1710,8 @@
     updateBestDisplays();
     setOverlayVisibility();
     updateHUD();
-    (hasNextLevel && nextLevelBtn ? nextLevelBtn : restartBtn).focus();
+    const focusTarget = hasNextLevel && nextLevelBtn ? nextLevelBtn : (!playAgainBtn?.hidden && playAgainBtn ? playAgainBtn : restartBtn);
+    focusTarget.focus();
     audio.playFinish(won);
     announce(`${endTitle.textContent} ${finalReason} Final score ${state.score}.`, true);
   }
@@ -1872,12 +1880,11 @@
   startBtn.addEventListener('click', () => startGame(1));
   resumeBtn.addEventListener('click', togglePause);
   pauseRestartBtn.addEventListener('click', () => startGame(state.level));
-  restartBtn.addEventListener('click', () => {
-    // On final victory (no next level), Play Level 1 starts fresh at Level 1; otherwise retry current level
-    const nextExists = Boolean(LEVEL_CONFIGS[state.level + 1]);
-    startGame(state.mode === 'victory' && !nextExists ? 1 : state.level);
-  });
+  // Retry Stage always resets the CURRENT level
+  restartBtn.addEventListener('click', () => startGame(state.level));
   if (nextLevelBtn) nextLevelBtn.addEventListener('click', startNextLevel);
+  // Play Again always restores the Level 1 tutorial
+  if (playAgainBtn) playAgainBtn.addEventListener('click', () => startGame(1));
   retryBtn.addEventListener('click', () => startGame(state.level));
   pauseBtn.addEventListener('click', togglePause);
   muteBtn.addEventListener('click', toggleMute);
@@ -3623,6 +3630,7 @@
 
     if (!loopStarted) {
       loopStarted = true;
+      state.rafStartCount += 1;
       window.requestAnimationFrame(gameLoop);
     }
   }
