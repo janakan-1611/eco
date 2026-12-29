@@ -9,9 +9,338 @@
   const SCAN_REVEAL_TIME = 3.2;
   const BEST_STORAGE_KEY = 'g0483_verdant_watch_best_v1';
 
-  // Key Eco Ranger landmark anchor (removed pollution orbs fly into these bins)
-  const RECYCLE_BIN = { x: 378, y: 158 };
-  const RANGER_POS = { x: 326, y: 170 };
+  // Eco Ranger Landmark Anchors
+  const RANGER_POS = { x: 294, y: 168 };
+  const BRIDGE_X = 486;
+
+  // --- River Curve Geometry (960 x 540 logical units) ---
+  function riverCenterY(x) {
+    return (
+      324 +
+      Math.sin((x / WORLD_W) * Math.PI * 1.85 - 0.5) * 44 +
+      Math.cos((x / WORLD_W) * Math.PI * 2.9 + 0.6) * 14
+    );
+  }
+
+  function riverHalfWidth(x) {
+    return 54 + Math.sin((x / WORLD_W) * Math.PI * 2.2 + 0.8) * 10;
+  }
+
+  function isInWater(x, y, margin = 0) {
+    const cy = riverCenterY(x);
+    return Math.abs(y - cy) <= riverHalfWidth(x) - margin;
+  }
+
+  function isOnBridge(x, y) {
+    return Math.abs(x - BRIDGE_X) < 48 && Math.abs(y - riverCenterY(BRIDGE_X)) < 88;
+  }
+
+  // --- Static Reserve Obstacles (solid landmarks) ---
+  const staticObstacles = [
+    { id: 'watchtower', x: 180, y: 124, rx: 68, ry: 52 },
+    { id: 'station', x: 382, y: 158, rx: 72, ry: 34 },
+    { id: 'signpost', x: 584, y: 174, rx: 28, ry: 22 },
+    { id: 'boulderA', x: 742, y: 152, rx: 46, ry: 26 },
+    { id: 'boulderB', x: 248, y: 454, rx: 42, ry: 24 },
+    { id: 'boulderC', x: 724, y: 432, rx: 38, ry: 22 },
+  ];
+
+  function isNearStaticObstacle(x, y, pad = 0) {
+    for (let i = 0; i < staticObstacles.length; i++) {
+      const o = staticObstacles[i];
+      const dx = (x - o.x) / (o.rx + pad);
+      const dy = (y - o.y) / (o.ry + pad);
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+    return false;
+  }
+
+  // =========================================================================
+  // --- DECLARATIVE OPENING BLUEPRINT (Position, Shape, State, Reset Value) ---
+  // Every interactive object and sorting bin has an explicit position, shape,
+  // lifecycle state ('inactive' | 'idle' | 'selected' | 'completed'), and
+  // immutable resetValue so Reset reproduces the opening arrangement exactly.
+  // =========================================================================
+  const BIN_BLUEPRINT = [
+    {
+      id: 'bin-plastic',
+      category: 'plastic',
+      label: 'PLASTIC',
+      color: '#2563eb',
+      lidColor: '#60a5fa',
+      position: { x: 348, y: 158 },
+      shape: { type: 'rect', w: 28, h: 32 },
+      resetValue: { state: 'idle', count: 0, flash: 0 },
+    },
+    {
+      id: 'bin-metal',
+      category: 'metal',
+      label: 'METAL',
+      color: '#d97706',
+      lidColor: '#fbbf24',
+      position: { x: 386, y: 158 },
+      shape: { type: 'rect', w: 28, h: 32 },
+      resetValue: { state: 'idle', count: 0, flash: 0 },
+    },
+    {
+      id: 'bin-toxin',
+      category: 'toxin',
+      label: 'TOXIN',
+      color: '#15803d',
+      lidColor: '#4ade80',
+      position: { x: 424, y: 158 },
+      shape: { type: 'rect', w: 28, h: 32 },
+      resetValue: { state: 'idle', count: 0, flash: 0 },
+    },
+  ];
+
+  const OPENING_ENTITIES = [
+    // --- Protected Native Flora & Fauna (avoid removing) ---
+    {
+      id: 'nature-butterfly',
+      isPollution: false,
+      kind: 'butterfly',
+      label: 'Blue Morpho',
+      pairId: null,
+      category: 'nature',
+      position: { x: 266, y: 224 },
+      shape: { type: 'circle', r: 21 },
+      resetValue: { x: 266, y: 224, angle: 0, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      persistent: true,
+    },
+    {
+      id: 'nature-lilypad',
+      isPollution: false,
+      kind: 'lilypad',
+      label: 'Lotus Lily',
+      pairId: null,
+      category: 'nature',
+      position: { x: 356, y: Math.round(riverCenterY(356) + 4) },
+      shape: { type: 'circle', r: 22 },
+      resetValue: { x: 356, y: Math.round(riverCenterY(356) + 4), angle: 0.12, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      persistent: true,
+    },
+    {
+      id: 'nature-pebble',
+      isPollution: false,
+      kind: 'pebble',
+      label: 'River Pebble',
+      pairId: null,
+      category: 'nature',
+      position: { x: 614, y: Math.round(riverCenterY(614) + 12) },
+      shape: { type: 'ellipse', rx: 20, ry: 15 },
+      resetValue: { x: 614, y: Math.round(riverCenterY(614) + 12), angle: -0.18, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      persistent: true,
+    },
+    {
+      id: 'nature-mushroom',
+      isPollution: false,
+      kind: 'mushroom',
+      label: 'Woodland Mushroom',
+      pairId: null,
+      category: 'nature',
+      position: { x: 188, y: 424 },
+      shape: { type: 'circle', r: 20 },
+      resetValue: { x: 188, y: 424, angle: 0.05, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      persistent: true,
+    },
+    {
+      id: 'nature-dragonfly',
+      isPollution: false,
+      kind: 'dragonfly',
+      label: 'Golden Dragonfly',
+      pairId: null,
+      category: 'nature',
+      position: { x: 774, y: Math.round(riverCenterY(774) - 8) },
+      shape: { type: 'circle', r: 20 },
+      resetValue: { x: 774, y: Math.round(riverCenterY(774) - 8), angle: -0.08, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      persistent: true,
+    },
+
+    // --- Interactive Pollution Pairs (each paired with a Recycling Bin) ---
+    // Step 1/2 opening featured pair: starts 'idle' (active!)
+    {
+      id: 'poll-bottle-1',
+      isPollution: true,
+      kind: 'bottle',
+      label: 'Plastic Bottle',
+      pairId: 'bin-plastic',
+      category: 'plastic',
+      points: 100,
+      heal: 3.0,
+      drain: 0.45,
+      position: { x: 404, y: 252 },
+      shape: { type: 'capsule', w: 26, h: 36 },
+      isTutorialTarget: true,
+      resetValue: { x: 404, y: 252, angle: -0.26, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+    },
+    // Later hazards: start strictly 'inactive' until the first pair reaches 'completed'
+    {
+      id: 'poll-oil-1',
+      isPollution: true,
+      kind: 'oil',
+      label: 'Oil Slick',
+      pairId: 'bin-toxin',
+      category: 'toxin',
+      points: 160,
+      heal: 4.2,
+      drain: 0.7,
+      position: { x: 704, y: Math.round(riverCenterY(704) + 6) },
+      shape: { type: 'ellipse', rx: 32, ry: 22 },
+      isTutorialTarget: false,
+      resetValue: { x: 704, y: Math.round(riverCenterY(704) + 6), angle: 0, state: 'inactive', growth: 1, wobble: 0, scanTag: 0 },
+    },
+    {
+      id: 'poll-barrel-1',
+      isPollution: true,
+      kind: 'barrel',
+      label: 'Toxic Barrel',
+      pairId: 'bin-toxin',
+      category: 'toxin',
+      points: 180,
+      heal: 4.5,
+      drain: 0.78,
+      position: { x: 784, y: 214 },
+      shape: { type: 'rect', w: 34, h: 42 },
+      isTutorialTarget: false,
+      resetValue: { x: 784, y: 214, angle: 0.06, state: 'inactive', growth: 1, wobble: 0, scanTag: 0 },
+    },
+    {
+      id: 'poll-can-1',
+      isPollution: true,
+      kind: 'can',
+      label: 'Crushed Can',
+      pairId: 'bin-metal',
+      category: 'metal',
+      points: 110,
+      heal: 2.8,
+      drain: 0.42,
+      position: { x: 640, y: 446 },
+      shape: { type: 'capsule', w: 26, h: 32 },
+      isTutorialTarget: false,
+      resetValue: { x: 640, y: 446, angle: 0.42, state: 'inactive', growth: 1, wobble: 0, scanTag: 0 },
+    },
+    {
+      id: 'poll-bag-1',
+      isPollution: true,
+      kind: 'bag',
+      label: 'Litter Bag',
+      pairId: 'bin-plastic',
+      category: 'plastic',
+      points: 130,
+      heal: 3.4,
+      drain: 0.54,
+      position: { x: 166, y: 250 },
+      shape: { type: 'circle', r: 24 },
+      isTutorialTarget: false,
+      resetValue: { x: 166, y: 250, angle: -0.1, state: 'inactive', growth: 1, wobble: 0, scanTag: 0 },
+    },
+  ];
+
+  // Dynamic patrol pool after onboarding completes
+  const POLLUTION_DEFS = [
+    { kind: 'bottle', label: 'Plastic Bottle', category: 'plastic', pairId: 'bin-plastic', points: 100, shape: { type: 'capsule', w: 26, h: 36 }, zone: 'any', heal: 2.8, drain: 0.45 },
+    { kind: 'can', label: 'Crushed Can', category: 'metal', pairId: 'bin-metal', points: 110, shape: { type: 'capsule', w: 26, h: 32 }, zone: 'land', heal: 2.8, drain: 0.42 },
+    { kind: 'bag', label: 'Litter Bag', category: 'plastic', pairId: 'bin-plastic', points: 130, shape: { type: 'circle', r: 24 }, zone: 'land', heal: 3.4, drain: 0.54 },
+    { kind: 'battery', label: 'Leaking Battery', category: 'metal', pairId: 'bin-metal', points: 150, shape: { type: 'rect', w: 24, h: 30 }, zone: 'land', heal: 3.6, drain: 0.6 },
+    { kind: 'oil', label: 'Oil Slick', category: 'toxin', pairId: 'bin-toxin', points: 160, shape: { type: 'ellipse', rx: 32, ry: 22 }, zone: 'water', heal: 4.2, drain: 0.7 },
+    { kind: 'barrel', label: 'Toxic Barrel', category: 'toxin', pairId: 'bin-toxin', points: 180, shape: { type: 'rect', w: 34, h: 42 }, zone: 'land', heal: 4.5, drain: 0.78 },
+  ];
+
+  const NATURE_DEFS = [
+    { kind: 'lilypad', label: 'Lotus Lily', shape: { type: 'circle', r: 22 }, zone: 'water' },
+    { kind: 'pebble', label: 'River Pebble', shape: { type: 'ellipse', rx: 20, ry: 15 }, zone: 'water' },
+    { kind: 'butterfly', label: 'Blue Morpho', shape: { type: 'circle', r: 21 }, zone: 'any' },
+    { kind: 'mushroom', label: 'Woodland Mushroom', shape: { type: 'circle', r: 20 }, zone: 'land' },
+    { kind: 'dragonfly', label: 'Golden Dragonfly', shape: { type: 'circle', r: 20 }, zone: 'water' },
+  ];
+
+  // --- Helper: Shape Radius / Hit Testing ---
+  function shapeRadius(shape) {
+    if (shape.type === 'circle') return shape.r;
+    if (shape.type === 'ellipse') return Math.max(shape.rx, shape.ry);
+    return Math.hypot(shape.w, shape.h) * 0.48;
+  }
+
+  function pointInEntityShape(px, py, entity, extraPad = 8) {
+    const s = entity.shape;
+    const scale = entity.growth || 1;
+    const dx = px - entity.x;
+    const dy = py - entity.y;
+
+    if (s.type === 'circle') {
+      const r = s.r * scale + extraPad;
+      return dx * dx + dy * dy <= r * r;
+    }
+    if (s.type === 'ellipse') {
+      const rx = s.rx * scale + extraPad;
+      const ry = s.ry * scale + extraPad;
+      return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
+    }
+    // rect / capsule
+    const hw = (s.w * scale) * 0.5 + extraPad;
+    const hh = (s.h * scale) * 0.5 + extraPad;
+    return Math.abs(dx) <= hw && Math.abs(dy) <= hh;
+  }
+
+  function pointInBin(px, py, bin, extraPad = 6) {
+    const hw = bin.shape.w * 0.5 + extraPad;
+    const hh = bin.shape.h * 0.5 + extraPad;
+    return Math.abs(px - bin.position.x) <= hw && Math.abs(py - bin.position.y) <= hh;
+  }
+
+  // --- Factory Builders from Blueprint ---
+  function cloneBinFromBlueprint(bp) {
+    return {
+      id: bp.id,
+      category: bp.category,
+      label: bp.label,
+      color: bp.color,
+      lidColor: bp.lidColor,
+      position: { x: bp.position.x, y: bp.position.y },
+      shape: { ...bp.shape },
+      resetValue: { ...bp.resetValue },
+      state: bp.resetValue.state,
+      count: bp.resetValue.count,
+      flash: bp.resetValue.flash,
+    };
+  }
+
+  function cloneEntityFromBlueprint(bp, idx) {
+    return {
+      id: bp.id,
+      isPollution: bp.isPollution,
+      kind: bp.kind,
+      label: bp.label,
+      pairId: bp.pairId,
+      category: bp.category,
+      points: bp.points || 0,
+      heal: bp.heal || 0,
+      drain: bp.drain || 0,
+      x: bp.resetValue.x,
+      y: bp.resetValue.y,
+      baseX: bp.resetValue.x,
+      baseY: bp.resetValue.y,
+      position: { x: bp.position.x, y: bp.position.y },
+      shape: { ...bp.shape },
+      radius: shapeRadius(bp.shape),
+      angle: bp.resetValue.angle,
+      state: bp.resetValue.state, // 'inactive' | 'idle' | 'selected' | 'completed'
+      resetValue: { ...bp.resetValue },
+      spawnAnim: 1,
+      wobble: bp.resetValue.wobble,
+      age: 0,
+      life: Infinity,
+      scanTag: bp.resetValue.scanTag,
+      growth: bp.resetValue.growth,
+      driftPhase: idx * 1.17,
+      inWater: isInWater(bp.resetValue.x, bp.resetValue.y, 6),
+      isTutorialTarget: Boolean(bp.isTutorialTarget),
+      persistent: Boolean(bp.persistent),
+      wakeAnim: bp.resetValue.state === 'inactive' ? 0 : 1,
+      completedAt: null,
+    };
+  }
 
   // --- DOM References ---
   const playfieldStage = document.getElementById('playfield-stage');
@@ -87,7 +416,6 @@
     canvas.height = Math.round(WORLD_H * renderDpr);
   }
 
-  // Exact pointer mapping from viewport coordinates through the canvas bounding rectangle
   function clientToLogical(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const x = ((clientX - rect.left) / rect.width) * WORLD_W;
@@ -123,17 +451,13 @@
     muted: false,
     unlock() {
       if (this.ctx) {
-        if (this.ctx.state === 'suspended') {
-          this.ctx.resume().catch(() => {});
-        }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         return;
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+      if (AudioCtx) this.ctx = new AudioCtx();
     },
-    playIdentify() {
+    playSelect() {
       if (this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
@@ -220,57 +544,7 @@
     },
   };
 
-  // --- River Curve Geometry (960 x 540 logical units) ---
-  const BRIDGE_X = 486;
-
-  function riverCenterY(x) {
-    return (
-      324 +
-      Math.sin((x / WORLD_W) * Math.PI * 1.85 - 0.5) * 44 +
-      Math.cos((x / WORLD_W) * Math.PI * 2.9 + 0.6) * 14
-    );
-  }
-
-  function riverHalfWidth(x) {
-    return 54 + Math.sin((x / WORLD_W) * Math.PI * 2.2 + 0.8) * 10;
-  }
-
-  function isInWater(x, y, margin = 0) {
-    const cy = riverCenterY(x);
-    return Math.abs(y - cy) <= riverHalfWidth(x) - margin;
-  }
-
-  function isOnBridge(x, y) {
-    return Math.abs(x - BRIDGE_X) < 48 && Math.abs(y - riverCenterY(BRIDGE_X)) < 88;
-  }
-
-  // --- Static Reserve Obstacles (solid collision / spawn-exclusion footprints) ---
-  const staticObstacles = [
-    // Eco Ranger Watchtower Cabin (upper-left clearing)
-    { id: 'watchtower', x: 185, y: 122, rx: 72, ry: 54 },
-    // Ranger + Twin Recycling Station beside the bridge trailhead
-    { id: 'station', x: 356, y: 158, rx: 64, ry: 34 },
-    // Trail Signpost (east of bridge)
-    { id: 'signpost', x: 582, y: 174, rx: 28, ry: 22 },
-    // Mossy Boulder Cluster A (upper-right meadow)
-    { id: 'boulderA', x: 742, y: 152, rx: 46, ry: 26 },
-    // Mossy Boulder Cluster B (lower-left meadow)
-    { id: 'boulderB', x: 248, y: 454, rx: 42, ry: 24 },
-    // Mossy Boulder Cluster C (lower-right bank)
-    { id: 'boulderC', x: 724, y: 432, rx: 38, ry: 22 },
-  ];
-
-  function isNearStaticObstacle(x, y, pad = 0) {
-    for (let i = 0; i < staticObstacles.length; i++) {
-      const o = staticObstacles[i];
-      const dx = (x - o.x) / (o.rx + pad);
-      const dy = (y - o.y) / (o.ry + pad);
-      if (dx * dx + dy * dy <= 1) return true;
-    }
-    return false;
-  }
-
-  // --- Calm Background Props (low contrast, non-interactive) ---
+  // --- Calm Background Props ---
   const trees = [
     { x: 46, y: 84, r: 44, tint: 0 },
     { x: 102, y: 54, r: 36, tint: 1 },
@@ -339,31 +613,13 @@
     drift: 0.4 + (i % 4) * 0.2,
   }));
 
-  // --- Item Catalog (high-contrast foreground objects) ---
-  const POLLUTION_DEFS = [
-    { kind: 'bottle', label: 'Plastic Bottle', points: 100, radius: 20, zone: 'any', heal: 2.8, drain: 0.45 },
-    { kind: 'can', label: 'Crushed Can', points: 110, radius: 19, zone: 'land', heal: 2.8, drain: 0.42 },
-    { kind: 'bag', label: 'Litter Bag', points: 130, radius: 22, zone: 'land', heal: 3.4, drain: 0.54 },
-    { kind: 'battery', label: 'Leaking Battery', points: 150, radius: 19, zone: 'land', heal: 3.6, drain: 0.6 },
-    { kind: 'oil', label: 'Oil Slick', points: 160, radius: 27, zone: 'water', heal: 4.2, drain: 0.7 },
-    { kind: 'barrel', label: 'Toxic Barrel', points: 180, radius: 25, zone: 'land', heal: 4.5, drain: 0.78 },
-  ];
-
-  const NATURE_DEFS = [
-    { kind: 'lilypad', label: 'Lotus Lily', radius: 21, zone: 'water' },
-    { kind: 'pebble', label: 'River Pebble', radius: 16, zone: 'water' },
-    { kind: 'butterfly', label: 'Blue Morpho', radius: 19, zone: 'any' },
-    { kind: 'mushroom', label: 'Woodland Mushroom', radius: 18, zone: 'land' },
-    { kind: 'dragonfly', label: 'Golden Dragonfly', radius: 18, zone: 'water' },
-  ];
-
   // --- Game State ---
   const state = {
     mode: 'menu', // 'menu' | 'playing' | 'paused' | 'victory' | 'gameover'
-    // Two-step teaching sequence: 'identify' -> 'remove' -> 'active'
-    tutorialStep: 'identify',
+    tutorialStep: 'identify', // 'identify' | 'remove' | 'active'
     hintRemoved: false,
-    tutorialTargetId: null,
+    tutorialTargetId: 'poll-bottle-1',
+    selectedEntityId: null,
     rangerCheer: 0,
     time: 0,
     timeLeft: PATROL_SECONDS,
@@ -376,21 +632,84 @@
     bestStreak: 0,
     phase: 'Morning',
     lastPhase: 'Morning',
-    spawnTimer: 0,
-    natureTimer: 0,
+    spawnTimer: 2.4,
+    natureTimer: 3.6,
     scanCooldown: 0,
     scanPulse: null,
+    bins: [],
     entities: [],
     particles: [],
     floaters: [],
     orbs: [],
-    nextId: 1,
+    nextDynamicId: 1,
     hoveredId: null,
     pointer: { x: WORLD_W / 2, y: WORLD_H / 2, inside: false },
     shake: 0,
     flashBad: 0,
     lastAnnounceAt: 0,
   };
+
+  // --- Deterministic Reset to Exact Opening Arrangement ---
+  function resetOpeningObjects() {
+    state.bins = BIN_BLUEPRINT.map(cloneBinFromBlueprint);
+    state.entities = OPENING_ENTITIES.map(cloneEntityFromBlueprint);
+    state.particles = [];
+    state.floaters = [];
+    state.orbs = [];
+    state.selectedEntityId = null;
+    state.hoveredId = null;
+    state.tutorialStep = 'identify';
+    state.hintRemoved = false;
+    state.tutorialTargetId = 'poll-bottle-1';
+    state.rangerCheer = 0;
+    state.nextDynamicId = 1;
+    state.scanCooldown = 0;
+    state.scanPulse = null;
+    state.shake = 0;
+    state.flashBad = 0;
+    state.timeLeft = PATROL_SECONDS;
+    state.purity = 86;
+    state.score = 0;
+    state.cleared = 0;
+    state.mistakes = 0;
+    state.streak = 0;
+    state.bestStreak = 0;
+    state.phase = 'Morning';
+    state.lastPhase = 'Morning';
+    state.spawnTimer = 2.4;
+    state.natureTimer = 3.6;
+  }
+
+  function getArrangementSnapshot() {
+    return {
+      tutorialStep: state.tutorialStep,
+      hintRemoved: state.hintRemoved,
+      selectedEntityId: state.selectedEntityId,
+      score: state.score,
+      cleared: state.cleared,
+      purity: Math.round(state.purity),
+      bins: state.bins.map((b) => ({
+        id: b.id,
+        position: { ...b.position },
+        shape: { ...b.shape },
+        state: b.state,
+        count: b.count,
+      })),
+      entities: state.entities.map((e) => ({
+        id: e.id,
+        isPollution: e.isPollution,
+        kind: e.kind,
+        pairId: e.pairId,
+        position: { x: e.x, y: e.y },
+        angle: e.angle,
+        shape: { ...e.shape },
+        state: e.state,
+      })),
+    };
+  }
+
+  // Expose read-only inspection snapshot for verification without mutating game state
+  window.verdantWatchSnapshot = getArrangementSnapshot;
 
   function announce(message, force = false) {
     const now = performance.now();
@@ -402,7 +721,40 @@
     }, 10);
   }
 
-  // --- Spawning (avoids river/bridge/static obstacles) ---
+  // --- Selection & Bin State Sync ---
+  function syncBinStates() {
+    const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
+    for (let i = 0; i < state.bins.length; i++) {
+      const b = state.bins[i];
+      if (selected && selected.pairId === b.id) {
+        b.state = 'selected';
+      } else if (b.flash > 0) {
+        b.state = 'completed';
+      } else {
+        b.state = 'idle';
+      }
+    }
+  }
+
+  function clearSelection() {
+    for (let i = 0; i < state.entities.length; i++) {
+      if (state.entities[i].state === 'selected') {
+        state.entities[i].state = 'idle';
+      }
+    }
+    state.selectedEntityId = null;
+    syncBinStates();
+  }
+
+  function selectEntity(target) {
+    clearSelection();
+    target.state = 'selected';
+    target.wobble = 0.5;
+    state.selectedEntityId = target.id;
+    syncBinStates();
+  }
+
+  // --- Dynamic Spawning (post-onboarding only) ---
   function findOpenSpot(zone, radius) {
     const minX = 68;
     const maxX = WORLD_W - 68;
@@ -421,6 +773,7 @@
       let overlaps = false;
       for (let i = 0; i < state.entities.length; i++) {
         const other = state.entities[i];
+        if (other.state === 'completed') continue;
         const minDist = radius + other.radius + 22;
         const dx = x - other.x;
         const dy = y - other.y;
@@ -434,114 +787,50 @@
     return null;
   }
 
-  function makeEntity(isPollution, def, x, y, opts = {}) {
-    return {
-      id: state.nextId++,
+  function spawnDynamicEntity(isPollution) {
+    const pool = isPollution ? POLLUTION_DEFS : NATURE_DEFS;
+    const def = pool[Math.floor(Math.random() * pool.length)];
+    const r = shapeRadius(def.shape);
+    const spot = findOpenSpot(def.zone, r);
+    if (!spot) return null;
+
+    const id = `dyn-${def.kind}-${state.nextDynamicId++}`;
+    const angle = (Math.random() - 0.5) * (def.kind === 'barrel' ? 0.16 : 0.7);
+    const entity = {
+      id,
       isPollution,
       kind: def.kind,
       label: def.label,
+      pairId: def.pairId || null,
+      category: def.category || 'nature',
       points: def.points || 0,
       heal: def.heal || 0,
       drain: def.drain || 0,
-      x,
-      y,
-      baseX: x,
-      baseY: y,
-      radius: def.radius,
-      hitRadius: def.radius + 11,
-      angle: opts.angle !== undefined ? opts.angle : (Math.random() - 0.5) * (def.kind === 'barrel' ? 0.16 : 0.75),
-      spawnAnim: opts.instant ? 1 : 0,
+      x: spot.x,
+      y: spot.y,
+      baseX: spot.x,
+      baseY: spot.y,
+      position: { x: spot.x, y: spot.y },
+      shape: { ...def.shape },
+      radius: r,
+      angle,
+      state: 'idle',
+      resetValue: { x: spot.x, y: spot.y, angle, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+      spawnAnim: 0,
       wobble: 0,
       age: 0,
-      life: isPollution ? Infinity : opts.persistent ? Infinity : 18 + Math.random() * 14,
+      life: isPollution ? Infinity : 18 + Math.random() * 14,
       scanTag: 0,
       growth: 1,
       driftPhase: Math.random() * Math.PI * 2,
-      inWater: isInWater(x, y, 6),
-      // Onboarding control: later hazards stay inactive until first two-step removal succeeds
-      inactive: Boolean(opts.inactive),
-      identified: Boolean(opts.identified),
-      isTutorialTarget: Boolean(opts.isTutorialTarget),
-      wakeAnim: opts.inactive ? 0 : 1,
+      inWater: isInWater(spot.x, spot.y, 6),
+      isTutorialTarget: false,
+      persistent: false,
+      wakeAnim: 1,
+      completedAt: null,
     };
-  }
-
-  function spawnEntity(isPollution, forcedKind = null) {
-    const pool = isPollution ? POLLUTION_DEFS : NATURE_DEFS;
-    const def = forcedKind
-      ? pool.find((d) => d.kind === forcedKind) || pool[0]
-      : pool[Math.floor(Math.random() * pool.length)];
-
-    const spot = findOpenSpot(def.zone, def.radius);
-    if (!spot) return null;
-
-    const entity = makeEntity(isPollution, def, spot.x, spot.y);
     state.entities.push(entity);
     return entity;
-  }
-
-  function defByKind(list, kind) {
-    return list.find((d) => d.kind === kind) || list[0];
-  }
-
-  // Curated Eco Ranger diorama composition:
-  // - One clear first target (Plastic Bottle) in the foreground clearing near the Ranger & Recycling Station
-  // - Later hazards (Oil Slick, Toxic Barrel, Crushed Can, Litter Bag) visible on the map but INACTIVE
-  // - Protected native species positioned naturally nearby so the player learns contrast + identification
-  function seedCuratedScene(forPlay) {
-    state.entities = [];
-    state.particles = [];
-    state.floaters = [];
-    state.orbs = [];
-
-    // Protected nature elements (active & lively from frame 1)
-    state.entities.push(
-      makeEntity(false, defByKind(NATURE_DEFS, 'butterfly'), 268, 224, { instant: true, persistent: true }),
-      makeEntity(false, defByKind(NATURE_DEFS, 'lilypad'), 356, riverCenterY(356) + 4, { instant: true, persistent: true }),
-      makeEntity(false, defByKind(NATURE_DEFS, 'pebble'), 614, riverCenterY(614) + 12, { instant: true, persistent: true }),
-      makeEntity(false, defByKind(NATURE_DEFS, 'mushroom'), 190, 424, { instant: true, persistent: true }),
-      makeEntity(false, defByKind(NATURE_DEFS, 'dragonfly'), 772, riverCenterY(772) - 8, { instant: true, persistent: true })
-    );
-
-    // Step 1/2 featured pollution target — high contrast, open space, clear sightline to Recycling Station
-    const firstBottle = makeEntity(true, defByKind(POLLUTION_DEFS, 'bottle'), 404, 252, {
-      instant: true,
-      angle: -0.28,
-      isTutorialTarget: true,
-      inactive: false,
-      identified: false,
-    });
-    state.entities.push(firstBottle);
-    state.tutorialTargetId = firstBottle.id;
-
-    // Later hazards stay strictly INACTIVE until the player finishes Step 1 (Identify) -> Step 2 (Remove)
-    state.entities.push(
-      makeEntity(true, defByKind(POLLUTION_DEFS, 'oil'), 704, riverCenterY(704) + 6, {
-        instant: true,
-        angle: 0,
-        inactive: true,
-      }),
-      makeEntity(true, defByKind(POLLUTION_DEFS, 'barrel'), 784, 214, {
-        instant: true,
-        angle: 0.06,
-        inactive: true,
-      }),
-      makeEntity(true, defByKind(POLLUTION_DEFS, 'can'), 640, 446, {
-        instant: true,
-        angle: 0.42,
-        inactive: true,
-      }),
-      makeEntity(true, defByKind(POLLUTION_DEFS, 'bag'), 166, 250, {
-        instant: true,
-        angle: -0.1,
-        inactive: true,
-      })
-    );
-
-    if (!forPlay) {
-      state.tutorialStep = 'identify';
-      state.hintRemoved = false;
-    }
   }
 
   // --- Effects ---
@@ -655,31 +944,11 @@
 
   function startGame() {
     audio.unlock();
+    resetOpeningObjects();
     state.mode = 'playing';
-    state.tutorialStep = 'identify';
-    state.hintRemoved = false;
-    state.rangerCheer = 0;
-    state.timeLeft = PATROL_SECONDS;
-    state.purity = 86;
-    state.score = 0;
-    state.cleared = 0;
-    state.mistakes = 0;
-    state.streak = 0;
-    state.bestStreak = 0;
-    state.phase = 'Morning';
-    state.lastPhase = 'Morning';
-    state.spawnTimer = 2.4;
-    state.natureTimer = 3.6;
-    state.scanCooldown = 0;
-    state.scanPulse = null;
-    state.hoveredId = null;
-    state.shake = 0;
-    state.flashBad = 0;
-
-    seedCuratedScene(true);
     setOverlayVisibility();
     updateHUD();
-    announce('Step 1: Identify and click the marked plastic bottle. Later hazards stay inactive until you recycle it.', true);
+    announce('Step 1: Select the marked plastic bottle to identify it. Later hazards stay inactive.', true);
   }
 
   function togglePause() {
@@ -709,7 +978,7 @@
     endTitle.textContent = won ? 'Reserve Restored!' : 'Reserve Overwhelmed';
     endSubtitle.textContent = won
       ? 'Willowbend Reserve is thriving again. Great eye, Eco Ranger!'
-      : 'Pollution spread faster than expected. Use Ranger Scan to spot hazards early.';
+      : 'Pollution spread faster than expected. Match hazards cleanly to their bins.';
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -750,31 +1019,47 @@
   }
 
   function pickEntityAt(wx, wy) {
-    let best = null;
-    let bestDist = Infinity;
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
-      const d = Math.hypot(wx - e.x, wy - e.y);
-      if (d <= e.hitRadius * (e.growth || 1) && d < bestDist) {
-        best = e;
-        bestDist = d;
-      }
+      if (e.state === 'completed') continue;
+      if (pointInEntityShape(wx, wy, e, 10)) return e;
     }
-    return best;
+    return null;
+  }
+
+  function pickBinAt(wx, wy) {
+    for (let i = 0; i < state.bins.length; i++) {
+      if (pointInBin(wx, wy, state.bins[i], 8)) return state.bins[i];
+    }
+    return null;
   }
 
   function activateWaitingHazards() {
     for (let i = 0; i < state.entities.length; i++) {
       const e = state.entities[i];
-      if (e.inactive) {
-        e.inactive = false;
+      if (e.state === 'inactive') {
+        e.state = 'idle';
         e.wakeAnim = 0.05;
         spawnBurst(e.x, e.y, '#fcd34d', 6, 52);
       }
     }
   }
 
-  function removePollutionEntity(target) {
+  // Transition a pollution object + its paired bin cleanly to 'completed'
+  function completePollutionPair(target) {
+    const bin = state.bins.find((b) => b.id === target.pairId) || state.bins[0];
+
+    target.state = 'completed';
+    target.completedAt = state.time;
+    target.scanTag = 0;
+    if (state.selectedEntityId === target.id) {
+      state.selectedEntityId = null;
+    }
+
+    bin.count += 1;
+    bin.flash = 0.9;
+    syncBinStates();
+
     state.cleared += 1;
     state.streak += 1;
     if (state.streak > state.bestStreak) state.bestStreak = state.streak;
@@ -790,90 +1075,113 @@
     }
 
     const burstColor =
-      target.kind === 'oil' ? '#5ecad1' : target.kind === 'barrel' ? '#9be54b' : '#fef08a';
-    spawnBurst(target.x, target.y, burstColor, 14, 122);
+      target.category === 'toxin' ? '#4ade80' : target.category === 'metal' ? '#fbbf24' : '#60a5fa';
+    spawnBurst(target.x, target.y, burstColor, 14, 120);
     spawnFloater(
       target.x,
-      target.y - 14,
-      mult > 1 ? `+${gained} ${target.label} ×${mult}` : `+${gained} ${target.label}`,
+      target.y - 16,
+      mult > 1 ? `+${gained} Recycled ×${mult}` : `+${gained} Recycled`,
       '#144d33'
     );
 
-    // Send recycling orb directly into the Eco Ranger Recycling Station!
     state.orbs.push({
       startX: target.x,
       startY: target.y,
-      ctrlX: (target.x + RECYCLE_BIN.x) * 0.5,
-      ctrlY: Math.min(target.y, RECYCLE_BIN.y) - 62,
-      endX: RECYCLE_BIN.x,
-      endY: RECYCLE_BIN.y,
+      ctrlX: (target.x + bin.position.x) * 0.5,
+      ctrlY: Math.min(target.y, bin.position.y) - 62,
+      endX: bin.position.x,
+      endY: bin.position.y - 6,
       t: 0,
-      color: '#1f6b47',
+      color: bin.color,
     });
 
-    state.entities = state.entities.filter((e) => e.id !== target.id);
     state.hoveredId = null;
     audio.playClean(state.streak);
+
+    if (state.tutorialStep === 'remove' && target.isTutorialTarget) {
+      state.tutorialStep = 'active';
+      state.hintRemoved = true;
+      state.tutorialTargetId = null;
+      activateWaitingHazards();
+      announce('Removed and recycled! Patrol is now live — select hazards and match their bin.', true);
+    } else {
+      announce(`Recycled ${target.label} into ${bin.label} bin.`);
+    }
+
+    updateHUD();
   }
 
   function handleWorldClick(wx, wy) {
     if (state.mode !== 'playing') return;
     audio.unlock();
 
+    // 1. Check if player clicked one of the Recycling Bins while an object is selected
+    const clickedBin = pickBinAt(wx, wy);
+    if (clickedBin) {
+      const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
+      if (!selected) {
+        spawnFloater(clickedBin.position.x, clickedBin.position.y - 26, `${clickedBin.label} bin`, '#173026');
+        return;
+      }
+      if (selected.pairId === clickedBin.id) {
+        completePollutionPair(selected);
+      } else {
+        clickedBin.flash = 0;
+        if (!reducedMotion) state.shake = 0.16;
+        audio.playOops();
+        spawnFloater(clickedBin.position.x, clickedBin.position.y - 28, `Use ${selected.category.toUpperCase()} bin`, '#9e2a2b');
+      }
+      return;
+    }
+
+    // 2. Check interactive entities (using their explicit shape geometry)
     const target = pickEntityAt(wx, wy);
     if (!target) {
       if (isNearStaticObstacle(wx, wy, 4)) {
         spawnFloater(wx, wy - 10, 'Reserve landmark', '#355246');
       } else {
+        clearSelection();
         spawnBurst(wx, wy, isInWater(wx, wy) ? '#d6f4fa' : '#e2efd0', 5, 34);
       }
       return;
     }
 
-    // Keep later hazards strictly inactive during the two-step onboarding flow
-    if (target.inactive) {
+    if (target.state === 'inactive') {
       target.wobble = 0.65;
       spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
-      announce('That hazard is inactive until you finish the first marked pollution item.');
+      announce('That hazard is inactive until you complete the first marked pair.');
       return;
     }
 
     if (target.isPollution) {
-      // Step 1: Identify first hazard
-      if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
-        target.identified = true;
-        target.wobble = 0.55;
-        state.tutorialStep = 'remove';
-        audio.playIdentify();
+      // Idle -> Selected (Step 1 Identify)
+      if (target.state === 'idle') {
+        selectEntity(target);
+        audio.playSelect();
         spawnBurst(target.x, target.y, '#fbbf24', 10, 72);
-        spawnFloater(target.x, target.y - 26, 'Identified!', '#9a3412');
+        spawnFloater(target.x, target.y - 28, `Selected: ${target.label}`, '#9a3412');
+        if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
+          state.tutorialStep = 'remove';
+          announce('Selected! Now click it again or click the matching BLUE PLASTIC bin to remove it.', true);
+        }
         updateHUD();
-        announce('Identified! Step 2: Click it again to remove and recycle it.', true);
         return;
       }
 
-      // Step 2: Remove first hazard -> permanently remove hint & activate later hazards!
-      if (state.tutorialStep === 'remove' && target.isTutorialTarget) {
-        removePollutionEntity(target);
-        state.tutorialStep = 'active';
-        state.hintRemoved = true;
-        state.tutorialTargetId = null;
-        activateWaitingHazards();
-        updateHUD();
-        announce('Removed and recycled! Patrol is now live — clear pollution across the reserve.', true);
+      // Selected -> Completed (Step 2 Remove)
+      if (target.state === 'selected') {
+        completePollutionPair(target);
         return;
       }
-
-      // Normal active patrol removal
-      removePollutionEntity(target);
-      updateHUD();
     } else {
+      // Protected wildlife/flora
       state.mistakes += 1;
       state.streak = 0;
       state.purity = Math.max(0, state.purity - 6);
       target.wobble = 1;
       if (!reducedMotion) state.shake = 0.22;
       state.flashBad = 0.26;
+      clearSelection();
 
       spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
       spawnFloater(target.x, target.y - 18, `Protected: ${target.label}`, '#9e2a2b');
@@ -901,7 +1209,7 @@
     updateCoordReadout();
     if (state.mode === 'playing') {
       const hit = pickEntityAt(pt.x, pt.y);
-      state.hoveredId = hit && !hit.inactive ? hit.id : null;
+      state.hoveredId = hit && hit.state !== 'inactive' ? hit.id : null;
     } else {
       state.hoveredId = null;
     }
@@ -959,6 +1267,13 @@
     state.time += dt;
     if (state.rangerCheer > 0) state.rangerCheer = Math.max(0, state.rangerCheer - dt);
 
+    for (let i = 0; i < state.bins.length; i++) {
+      if (state.bins[i].flash > 0) {
+        state.bins[i].flash = Math.max(0, state.bins[i].flash - dt);
+      }
+    }
+    syncBinStates();
+
     const vitality = Math.max(0.32, state.purity / 100);
     for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
@@ -980,7 +1295,7 @@
       e.age += dt;
       e.spawnAnim = Math.min(1, e.spawnAnim + dt * 4.5);
       if (e.wobble > 0) e.wobble = Math.max(0, e.wobble - dt * 3.5);
-      if (!e.inactive && e.wakeAnim < 1) {
+      if (e.state !== 'inactive' && e.wakeAnim < 1) {
         e.wakeAnim = Math.min(1, e.wakeAnim + dt * 2.8);
       }
       if (!e.isPollution && (e.kind === 'butterfly' || e.kind === 'dragonfly')) {
@@ -991,7 +1306,6 @@
 
     if (state.mode !== 'playing') return;
 
-    // Timer and spawning only begin once the two-step onboarding completes
     const activePlay = state.tutorialStep === 'active';
 
     if (state.scanCooldown > 0) {
@@ -1002,7 +1316,7 @@
       state.scanPulse.radius += 760 * dt;
       for (let i = 0; i < state.entities.length; i++) {
         const e = state.entities[i];
-        if (e.inactive) continue;
+        if (e.state === 'inactive' || e.state === 'completed') continue;
         const d = Math.hypot(e.x - state.scanPulse.x, e.y - state.scanPulse.y);
         if (d <= state.scanPulse.radius && e.scanTag < SCAN_REVEAL_TIME * 0.8) {
           e.scanTag = SCAN_REVEAL_TIME;
@@ -1019,13 +1333,17 @@
       if (e.scanTag > 0) e.scanTag = Math.max(0, e.scanTag - dt);
 
       if (e.isPollution) {
-        if (!e.inactive && activePlay) {
+        if ((e.state === 'idle' || e.state === 'selected') && activePlay) {
           if (e.kind === 'oil') {
-            e.growth = Math.min(1.38, e.growth + dt * 0.024);
+            e.growth = Math.min(1.36, e.growth + dt * 0.022);
           }
           drainPerSec += e.drain * (e.kind === 'oil' ? e.growth : 1);
         }
-      } else if (activePlay && e.age > e.life) {
+        // Fade out completed dynamic objects after showing their completed state clearly for 3.6s
+        if (e.state === 'completed' && !e.isTutorialTarget && e.id.startsWith('dyn-') && state.time - e.completedAt > 3.6) {
+          state.entities.splice(i, 1);
+        }
+      } else if (activePlay && !e.persistent && e.age > e.life) {
         state.entities.splice(i, 1);
       }
     }
@@ -1043,20 +1361,22 @@
         spawnFloater(WORLD_W * 0.5, 92, state.phase, '#1f6b47');
       }
 
-      const pollutionCount = state.entities.reduce((n, e) => n + (e.isPollution ? 1 : 0), 0);
-      const natureCount = state.entities.length - pollutionCount;
+      const activePollution = state.entities.filter(
+        (e) => e.isPollution && (e.state === 'idle' || e.state === 'selected')
+      ).length;
+      const activeNature = state.entities.filter((e) => !e.isPollution).length;
       const difficulty = 1 + (elapsed / PATROL_SECONDS) * 0.65;
 
       state.spawnTimer -= dt;
-      if (state.spawnTimer <= 0 && pollutionCount < 10) {
-        spawnEntity(true);
-        state.spawnTimer = Math.max(1.25, 2.85 / difficulty);
+      if (state.spawnTimer <= 0 && activePollution < 8) {
+        spawnDynamicEntity(true);
+        state.spawnTimer = Math.max(1.4, 2.95 / difficulty);
       }
 
       state.natureTimer -= dt;
-      if (state.natureTimer <= 0 && natureCount < 8) {
-        spawnEntity(false);
-        state.natureTimer = 3.2 + Math.random() * 1.4;
+      if (state.natureTimer <= 0 && activeNature < 7) {
+        spawnDynamicEntity(false);
+        state.natureTimer = 3.6 + Math.random() * 1.4;
       }
 
       const netDrain = Math.max(0, drainPerSec - 1.15);
@@ -1099,7 +1419,7 @@
     }
   }
 
-  // --- Rendering Layers (Low-Contrast Background -> Solid Static Obstacles -> High-Contrast Usables) ---
+  // --- Rendering Layers ---
   function traceRiverPath(offsetTop = 0, offsetBottom = 0) {
     ctx.beginPath();
     for (let x = -16; x <= WORLD_W + 16; x += 24) {
@@ -1117,7 +1437,6 @@
   function drawBackgroundLayer() {
     const vitality = Math.max(0, Math.min(1, state.purity / 100));
 
-    // Soft misty horizon strip behind pine ridge
     const groundGrad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
     groundGrad.addColorStop(0, '#a8c2a5');
     groundGrad.addColorStop(0.18, vitality > 0.45 ? '#96b58f' : '#8ea386');
@@ -1126,7 +1445,6 @@
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Distant pine ridge (very soft contrast — atmospheric depth)
     ctx.fillStyle = 'rgba(84, 118, 92, 0.34)';
     for (let i = 0; i < distantPines.length; i++) {
       const p = distantPines[i];
@@ -1138,7 +1456,6 @@
       ctx.fill();
     }
 
-    // Gentle sunlit contour bands (no sharp edges)
     ctx.fillStyle = 'rgba(244, 244, 224, 0.14)';
     ctx.beginPath();
     ctx.ellipse(260, 210, 240, 82, -0.06, 0, Math.PI * 2);
@@ -1147,30 +1464,26 @@
     ctx.ellipse(735, 442, 235, 78, 0.06, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle dirt ranger trail connecting watchtower -> recycling station -> bridge
     ctx.save();
     ctx.strokeStyle = '#c8be9d';
     ctx.lineWidth = 34;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(190, 178);
+    ctx.moveTo(185, 178);
     ctx.quadraticCurveTo(320, 186, BRIDGE_X, 200);
     ctx.lineTo(BRIDGE_X, riverCenterY(BRIDGE_X));
     ctx.quadraticCurveTo(476, 434, 514, WORLD_H + 14);
     ctx.stroke();
-
     ctx.strokeStyle = 'rgba(244, 238, 214, 0.35)';
     ctx.lineWidth = 14;
     ctx.stroke();
     ctx.restore();
 
-    // Sandy river bank (soft earthy tone)
     traceRiverPath(10, 10);
     ctx.fillStyle = '#c7be9e';
     ctx.fill();
 
-    // Desaturated slate-aqua stream so bright bottles/oil/lilies stand out immediately
     traceRiverPath(0, 0);
     const waterGrad = ctx.createLinearGradient(0, 220, 0, 420);
     if (vitality > 0.45) {
@@ -1185,7 +1498,6 @@
     ctx.fillStyle = waterGrad;
     ctx.fill();
 
-    // Fish & calm current clipped inside stream
     ctx.save();
     traceRiverPath(-3, -3);
     ctx.clip();
@@ -1225,7 +1537,6 @@
     }
     ctx.restore();
 
-    // Soft muted wildflowers
     for (let i = 0; i < flowers.length; i++) {
       const f = flowers[i];
       if (vitality < f.unlockAt) continue;
@@ -1247,7 +1558,6 @@
       ctx.restore();
     }
 
-    // Muted reeds along bank
     for (let i = 0; i < reeds.length; i++) {
       const r = reeds[i];
       const sway = reducedMotion ? 0 : Math.sin(state.time * 1.7 + r.phase) * 2.2;
@@ -1267,7 +1577,6 @@
     }
   }
 
-  // --- Static Reserve Landmarks & Obstacles (Eco Ranger Outpost) ---
   function drawBoulder(x, y, rx, ry, mossOffset = 0.2) {
     ctx.fillStyle = 'rgba(26, 46, 32, 0.2)';
     ctx.beginPath();
@@ -1292,15 +1601,11 @@
 
   function drawWatchtower() {
     ctx.save();
-    ctx.translate(185, 128);
-
-    // Shadow
+    ctx.translate(180, 128);
     ctx.fillStyle = 'rgba(24, 42, 30, 0.22)';
     ctx.beginPath();
     ctx.ellipse(6, 36, 70, 20, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Wooden porch & steps
     ctx.fillStyle = '#946c49';
     ctx.strokeStyle = '#5b4029';
     ctx.lineWidth = 1.6;
@@ -1308,16 +1613,12 @@
     ctx.roundRect(-52, 16, 104, 18, 4);
     ctx.fill();
     ctx.stroke();
-
-    // Cabin walls (warm cream-sage ranger station siding)
     ctx.fillStyle = '#ddd7c5';
     ctx.strokeStyle = '#635c4d';
     ctx.beginPath();
     ctx.roundRect(-46, -24, 92, 44, 4);
     ctx.fill();
     ctx.stroke();
-
-    // Door & observation window
     ctx.fillStyle = '#6f5037';
     ctx.beginPath();
     ctx.roundRect(-12, -2, 24, 22, 3);
@@ -1329,8 +1630,6 @@
     ctx.strokeRect(-36, -12, 18, 16);
     ctx.fillRect(18, -12, 18, 16);
     ctx.strokeRect(18, -12, 18, 16);
-
-    // Cedar pitched roof
     ctx.fillStyle = '#6e4e35';
     ctx.strokeStyle = '#442e1e';
     ctx.lineWidth = 2;
@@ -1341,8 +1640,6 @@
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    // Small eco solar panel on roof slope
     ctx.fillStyle = '#3d6b7d';
     ctx.strokeStyle = '#cdd6d6';
     ctx.lineWidth = 1.4;
@@ -1354,8 +1651,6 @@
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    // Little leaf crest on gable
     ctx.fillStyle = '#3d7d57';
     ctx.beginPath();
     ctx.arc(0, -36, 8, 0, Math.PI * 2);
@@ -1365,61 +1660,106 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('ER', 0, -35.5);
-
     ctx.restore();
   }
 
-  function drawEcoRangerAndStation() {
-    // Twin Recycling Station (goal where orbs fly)
+  // Draw the 3 Interactive Sorting Bins with DISTINCT idle / selected / completed states
+  function drawSortingStation() {
     ctx.save();
-    ctx.translate(RECYCLE_BIN.x, RECYCLE_BIN.y);
+    // Wooden rack backboard
     ctx.fillStyle = 'rgba(22, 42, 30, 0.2)';
     ctx.beginPath();
-    ctx.ellipse(2, 18, 34, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(386, 178, 62, 11, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Backboard wooden frame
-    ctx.fillStyle = '#8b6442';
-    ctx.fillRect(-30, -24, 60, 22);
-    ctx.fillStyle = '#ede8d6';
-    ctx.font = '800 7.5px system-ui, sans-serif';
+    ctx.fillStyle = '#7f5b3c';
+    ctx.strokeStyle = '#4a321f';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(326, 126, 120, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f5f0e0';
+    ctx.font = '800 8px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('RECYCLE', 0, -10);
-
-    // Blue & Green sorting bins
-    ctx.fillStyle = '#3a7c99';
-    ctx.strokeStyle = '#1f4454';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(-24, -6, 20, 24, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#3b8259';
-    ctx.strokeStyle = '#1d442e';
-    ctx.beginPath();
-    ctx.roundRect(4, -6, 20, 24, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Lids
-    ctx.fillStyle = '#5da4c4';
-    ctx.fillRect(-26, -9, 24, 5);
-    ctx.fillStyle = '#5db280';
-    ctx.fillRect(2, -9, 24, 5);
-
-    // Subtle pulse halo when removing in Step 2
-    if (state.tutorialStep === 'remove') {
-      const pulse = 0.5 + 0.5 * Math.sin(state.time * 6);
-      ctx.strokeStyle = `rgba(56, 161, 105, ${0.4 + pulse * 0.5})`;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(0, 2, 34 + pulse * 4, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SORTING STATION', 386, 136.5);
     ctx.restore();
 
-    // Eco Ranger Character (idle breathe + happy hop on cleanup!)
+    const pulse = reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.time * 6.4);
+
+    for (let i = 0; i < state.bins.length; i++) {
+      const b = state.bins[i];
+      const hw = b.shape.w * 0.5;
+      const hh = b.shape.h * 0.5;
+      const isSelected = b.state === 'selected';
+      const isCompleted = b.state === 'completed';
+
+      ctx.save();
+      ctx.translate(b.position.x, b.position.y);
+
+      if (isSelected) {
+        ctx.scale(1.1 + pulse * 0.04, 1.1 + pulse * 0.04);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-hw - 5, -hh - 8, b.shape.w + 10, b.shape.h + 14, 8);
+        ctx.stroke();
+      } else if (isCompleted) {
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-hw - 5, -hh - 6, b.shape.w + 10, b.shape.h + 10, 8);
+        ctx.stroke();
+      }
+
+      // Bin body
+      ctx.fillStyle = b.color;
+      ctx.strokeStyle = isSelected ? '#fef08a' : '#101c16';
+      ctx.lineWidth = isSelected ? 2.4 : 2;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh + 3, b.shape.w, b.shape.h - 4, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lid tilts open when selected!
+      ctx.save();
+      if (isSelected) {
+        ctx.translate(-hw, -hh + 2);
+        ctx.rotate(-0.42);
+        ctx.translate(hw, hh - 2);
+      }
+      ctx.fillStyle = b.lidColor;
+      ctx.strokeStyle = '#101c16';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-hw - 2, -hh - 2, b.shape.w + 4, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Label / completed counter
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 6.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.label, 0, 2);
+
+      if (b.count > 0) {
+        ctx.fillStyle = '#14532d';
+        ctx.beginPath();
+        ctx.arc(hw - 2, hh - 1, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 8px system-ui, sans-serif';
+        ctx.fillText(String(b.count), hw - 2, hh - 0.5);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawEcoRanger() {
     const hop = state.rangerCheer > 0 ? Math.abs(Math.sin(state.rangerCheer * Math.PI * 3)) * 10 : 0;
     const breathe = reducedMotion ? 0 : Math.sin(state.time * 2.6) * 1.2;
 
@@ -1429,13 +1769,9 @@
     ctx.beginPath();
     ctx.ellipse(0, 18 + hop, 12, 5, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Boots
     ctx.fillStyle = '#4a3525';
     ctx.fillRect(-6, 10, 5, 8);
     ctx.fillRect(2, 10, 5, 8);
-
-    // Ranger tunic
     ctx.fillStyle = '#2d6e4c';
     ctx.strokeStyle = '#163827';
     ctx.lineWidth = 1.8;
@@ -1443,8 +1779,6 @@
     ctx.roundRect(-9, -6 + breathe * 0.4, 18, 19, 6);
     ctx.fill();
     ctx.stroke();
-
-    // Cross-body strap & gold badge
     ctx.strokeStyle = '#c4975a';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1455,8 +1789,6 @@
     ctx.beginPath();
     ctx.arc(4, 1 + breathe * 0.4, 2.5, 0, Math.PI * 2);
     ctx.fill();
-
-    // Head
     ctx.fillStyle = '#e7c19c';
     ctx.strokeStyle = '#5c4128';
     ctx.lineWidth = 1.5;
@@ -1464,8 +1796,6 @@
     ctx.arc(0, -14 + breathe, 8.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Iconic wide-brim ranger hat
     ctx.fillStyle = '#825d3b';
     ctx.strokeStyle = '#3d2a19';
     ctx.lineWidth = 1.6;
@@ -1477,17 +1807,16 @@
     ctx.roundRect(-7, -27 + breathe, 14, 10, 4);
     ctx.fill();
     ctx.stroke();
-
     ctx.restore();
   }
 
   function drawStaticObstacles() {
     drawWatchtower();
-    drawEcoRangerAndStation();
+    drawSortingStation();
+    drawEcoRanger();
 
-    // Wooden Trail Signpost
     ctx.save();
-    ctx.translate(582, 174);
+    ctx.translate(584, 174);
     ctx.fillStyle = 'rgba(22, 42, 30, 0.2)';
     ctx.beginPath();
     ctx.ellipse(2, 16, 16, 5, 0, 0, Math.PI * 2);
@@ -1507,14 +1836,12 @@
     ctx.fillText('RESERVE', 0, -11);
     ctx.restore();
 
-    // Mossy boulder clusters (clear solid obstacles)
     drawBoulder(742, 152, 29, 16, 0.22);
     drawBoulder(772, 160, 18, 11, -0.15);
     drawBoulder(248, 454, 28, 15, 0.18);
     drawBoulder(220, 464, 17, 10, -0.12);
     drawBoulder(724, 432, 24, 14, 0.2);
 
-    // Cedar Wooden Footbridge
     const by = riverCenterY(BRIDGE_X);
     const bh = riverHalfWidth(BRIDGE_X) + 21;
     ctx.save();
@@ -1603,51 +1930,46 @@
     }
   }
 
-  // First-interaction visual hint (drawn cleanly over the target, REMOVED permanently after Step 2 success!)
+  // Distinct pair sightline whenever any pollution object is 'selected'
+  function drawSelectedPairLink() {
+    const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
+    if (!selected) return;
+    const bin = state.bins.find((b) => b.id === selected.pairId);
+    if (!bin) return;
+
+    ctx.save();
+    ctx.strokeStyle = bin.lidColor;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(selected.x, selected.y - 12);
+    ctx.quadraticCurveTo(
+      (selected.x + bin.position.x) * 0.5,
+      Math.min(selected.y, bin.position.y) - 42,
+      bin.position.x,
+      bin.position.y + 4
+    );
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // First-interaction hint (removed permanently after Step 2 success!)
   function drawTutorialOverlay() {
     if (state.mode !== 'playing' || state.hintRemoved) return;
     const target = state.entities.find((e) => e.id === state.tutorialTargetId);
-    if (!target) return;
+    if (!target || target.state === 'completed') return;
 
     const pulse = reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.time * 5.2);
-
-    ctx.save();
-
-    if (state.tutorialStep === 'remove') {
-      // Curved dashed guide arrow from the identified bottle into the Recycling Station
-      ctx.strokeStyle = 'rgba(22, 101, 52, 0.85)';
-      ctx.lineWidth = 2.6;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(target.x, target.y - 16);
-      ctx.quadraticCurveTo(
-        (target.x + RECYCLE_BIN.x) * 0.5 + 16,
-        Math.min(target.y, RECYCLE_BIN.y) - 34,
-        RECYCLE_BIN.x,
-        RECYCLE_BIN.y - 6
-      );
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // Pulsing target ring around the active first hazard
-    ctx.strokeStyle = state.tutorialStep === 'identify' ? '#f59e0b' : '#dc2626';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, target.radius + 9 + pulse * 5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Compact short hint pill right above the target
-    const hintText =
-      state.tutorialStep === 'identify'
-        ? 'Click to identify'
-        : 'Click to recycle';
+    const hintText = target.state === 'selected' ? 'Click again or blue bin' : 'Click to identify';
     const hx = target.x;
     const hy = target.y - 48 - pulse * 3;
+
+    ctx.save();
     ctx.font = '800 12px "Segoe UI", system-ui, sans-serif';
     const w = ctx.measureText(hintText).width + 20;
 
-    ctx.fillStyle = state.tutorialStep === 'identify' ? '#173026' : '#991b1b';
+    ctx.fillStyle = target.state === 'selected' ? '#1e40af' : '#173026';
     ctx.strokeStyle = '#f7f4e9';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1655,7 +1977,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Little pointer triangle centered above the target
     ctx.beginPath();
     ctx.moveTo(hx - 6, hy + 11);
     ctx.lineTo(hx + 6, hy + 11);
@@ -1684,19 +2005,16 @@
     ctx.lineTo(pad, pad);
     ctx.lineTo(pad + arm, pad);
     ctx.stroke();
-
     ctx.beginPath();
     ctx.moveTo(WORLD_W - pad - arm, pad);
     ctx.lineTo(WORLD_W - pad, pad);
     ctx.lineTo(WORLD_W - pad, pad + arm);
     ctx.stroke();
-
     ctx.beginPath();
     ctx.moveTo(pad, WORLD_H - pad - arm);
     ctx.lineTo(pad, WORLD_H - pad);
     ctx.lineTo(pad + arm, WORLD_H - pad);
     ctx.stroke();
-
     ctx.beginPath();
     ctx.moveTo(WORLD_W - pad - arm, WORLD_H - pad);
     ctx.lineTo(WORLD_W - pad, WORLD_H - pad);
@@ -1705,44 +2023,117 @@
     ctx.restore();
   }
 
-  // --- High-Contrast Foreground Entity Renderer ---
+  // DISTINCT 'completed' restored mark so removed objects read clearly in the world
+  function drawCompletedMarker(e) {
+    const bob = e.inWater && !reducedMotion ? Math.sin(state.time * 2.4 + e.driftPhase) * 1.4 : 0;
+    ctx.save();
+    ctx.translate(e.x, e.y + bob);
+
+    // Clean restored ring
+    ctx.strokeStyle = e.inWater ? 'rgba(224, 252, 255, 0.85)' : 'rgba(22, 163, 74, 0.78)';
+    ctx.fillStyle = e.inWater ? 'rgba(207, 250, 254, 0.25)' : 'rgba(187, 247, 208, 0.35)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small sprouting leaves or clean wave ripple
+    if (e.inWater) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.ellipse(-4, 2, 5.5, 3, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(4, 2, 5.5, 3, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp check badge
+    ctx.fillStyle = '#14532d';
+    ctx.strokeStyle = '#f7f4e9';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(12, -12, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(8.5, -12);
+    ctx.lineTo(11, -9.5);
+    ctx.lineTo(15.5, -14.5);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(20, 83, 45, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(-22, 19, 44, 13, 6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 7.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CLEAN', 0, 25.5);
+
+    ctx.restore();
+  }
+
   function drawEntity(e) {
-    const isHovered = e.id === state.hoveredId && state.mode === 'playing' && !e.inactive;
+    if (e.state === 'completed') {
+      drawCompletedMarker(e);
+      return;
+    }
+
+    const isInactive = e.state === 'inactive';
+    const isSelected = e.state === 'selected';
+    const isHovered = e.id === state.hoveredId && state.mode === 'playing' && !isInactive;
     const scalePop = 0.35 + 0.65 * (1 - Math.pow(1 - e.spawnAnim, 3));
-    const hoverScale = isHovered ? 1.13 : 1;
-    const bob = e.inWater && !reducedMotion && !e.inactive ? Math.sin(state.time * 2.6 + e.driftPhase) * 1.9 : 0;
+    const stateScale = isSelected ? 1.13 : isHovered ? 1.09 : 1;
+    const bob = e.inWater && !reducedMotion && !isInactive ? Math.sin(state.time * 2.6 + e.driftPhase) * 1.9 : 0;
     const wobbleAngle = e.wobble > 0 ? Math.sin(e.wobble * 24) * 0.24 : 0;
+    const pulse = reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.time * 6);
 
     ctx.save();
     ctx.translate(e.x, e.y + bob);
-    ctx.scale(scalePop * hoverScale * e.growth * 0.88, scalePop * hoverScale * e.growth * 0.88);
+    ctx.scale(scalePop * stateScale * e.growth * 0.88, scalePop * stateScale * e.growth * 0.88);
 
-    // Inactive later hazards are visually muted & locked so player focuses on Step 1/2 first
-    if (e.inactive) {
+    if (isInactive) {
       ctx.globalAlpha = 0.42;
     } else if (e.wakeAnim < 1) {
       ctx.globalAlpha = 0.42 + 0.58 * e.wakeAnim;
     }
 
-    // Crisp rim separation backdrop for ACTIVE usable objects (high figure-ground contrast!)
-    if (!e.inactive) {
-      ctx.fillStyle = e.isPollution ? 'rgba(255, 248, 224, 0.36)' : 'rgba(232, 255, 238, 0.28)';
+    // High-contrast figure-ground separation halo for ACTIVE usable objects
+    if (!isInactive) {
+      ctx.fillStyle = isSelected
+        ? 'rgba(254, 240, 138, 0.58)'
+        : e.isPollution
+          ? 'rgba(255, 248, 224, 0.36)'
+          : 'rgba(232, 255, 238, 0.28)';
       ctx.beginPath();
-      ctx.arc(0, 0, e.radius * 1.16, 0, Math.PI * 2);
+      ctx.arc(0, 0, e.radius * (isSelected ? 1.3 : 1.16), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Grounded contact shadow
+    // Contact shadow
     ctx.fillStyle = e.inWater ? 'rgba(10, 42, 54, 0.28)' : 'rgba(16, 36, 22, 0.32)';
     ctx.beginPath();
     ctx.ellipse(0, e.kind === 'oil' ? 2 : 12, e.radius * 0.96, e.radius * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (isHovered) {
+    // Subtle idle hover ring (distinct from selected!)
+    if (isHovered && !isSelected) {
       ctx.strokeStyle = '#fffdf2';
-      ctx.lineWidth = 3.6;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(0, 0, e.radius * 1.24 + 6, 0, Math.PI * 2);
+      ctx.arc(0, 0, e.radius * 1.24 + 5, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -1757,11 +2148,11 @@
         ctx.roundRect(-10, -14, 20, 30, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#e6392e';
+        ctx.fillStyle = '#2563eb';
         ctx.fillRect(-10, -3, 20, 9);
         ctx.fillStyle = '#f2fcff';
         ctx.fillRect(-5, -21, 10, 8);
-        ctx.fillStyle = '#b91c1c';
+        ctx.fillStyle = '#1d4ed8';
         ctx.beginPath();
         ctx.roundRect(-6, -26, 12, 6, 2);
         ctx.fill();
@@ -1775,8 +2166,8 @@
         break;
       }
       case 'can': {
-        ctx.fillStyle = '#dc2626';
-        ctx.strokeStyle = '#1f1111';
+        ctx.fillStyle = '#f59e0b';
+        ctx.strokeStyle = '#291a03';
         ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.roundRect(-11, -15, 22, 30, 5);
@@ -1809,7 +2200,7 @@
         ctx.lineTo(5, -14);
         ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(229, 237, 245, 0.65)';
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.8)';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(-8, -2);
@@ -1829,11 +2220,7 @@
         ctx.fillRect(-9, -13, 18, 10);
         ctx.fillStyle = '#e5e7eb';
         ctx.fillRect(-4, -18, 8, 5);
-        ctx.fillStyle = '#a3e635';
-        ctx.beginPath();
-        ctx.arc(8, 12, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fef08a';
+        ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
         ctx.moveTo(2, -1);
         ctx.lineTo(-4, 5);
@@ -1856,7 +2243,7 @@
         ctx.bezierCurveTo(-6, 26, -26, 16, -26, -4);
         ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.strokeStyle = 'rgba(74, 222, 128, 0.8)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(-4, -2, 14, 0.4, 2.3);
@@ -1869,18 +2256,18 @@
         break;
       }
       case 'barrel': {
-        ctx.fillStyle = '#84cc16';
+        ctx.fillStyle = '#4ade80';
         ctx.beginPath();
         ctx.ellipse(10, 16, 18, 7, 0.1, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#f59e0b';
-        ctx.strokeStyle = '#2e1a05';
+        ctx.fillStyle = '#15803d';
+        ctx.strokeStyle = '#092e17';
         ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.roundRect(-16, -22, 32, 42, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#92400e';
+        ctx.fillStyle = '#14532d';
         ctx.fillRect(-16, -8, 32, 4);
         ctx.fillRect(-16, 6, 32, 4);
         ctx.fillStyle = '#18181b';
@@ -1889,7 +2276,7 @@
         ctx.beginPath();
         ctx.arc(0, 1, 3.8, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = '#4ade80';
         ctx.beginPath();
         ctx.ellipse(0, -19, 15, 5, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -2012,8 +2399,8 @@
 
     ctx.restore();
 
-    // Subtle standby badge for INACTIVE later hazards during Steps 1 & 2
-    if (e.inactive) {
+    // State overlays drawn upright (unrotated) for crystal-clear state readability
+    if (isInactive) {
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.strokeStyle = 'rgba(51, 65, 85, 0.6)';
@@ -2036,29 +2423,54 @@
       return;
     }
 
-    // Identified Step 2 badge on first hazard before removal
-    if (e.identified && e.isTutorialTarget) {
+    if (isSelected) {
+      const r = e.radius * e.growth + 8 + pulse * 3;
       ctx.save();
       ctx.translate(e.x, e.y + bob);
-      ctx.fillStyle = '#991b1b';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(-26, e.radius + 4, 52, 14, 7);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      // Corner selection brackets
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.6;
+      const b = 8;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        ctx.beginPath();
+        ctx.moveTo(sx * (r - b), sy * r);
+        ctx.lineTo(sx * r, sy * r);
+        ctx.lineTo(sx * r, sy * (r - b));
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.roundRect(-29, e.radius + 5, 58, 14, 7);
       ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 8.5px system-ui, sans-serif';
+      ctx.fillStyle = '#fffdf5';
+      ctx.font = '800 8px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('POLLUTION', 0, e.radius + 11);
+      ctx.fillText('SELECTED', 0, e.radius + 12);
+      ctx.restore();
+    } else if (e.isTutorialTarget && state.mode === 'playing' && !state.hintRemoved) {
+      // Gentle beacon ring for the opening idle target
+      ctx.save();
+      ctx.translate(e.x, e.y + bob);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 8 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Scan reveal overlay
     if (e.scanTag > 0) {
       const alpha = Math.min(1, e.scanTag / 0.8);
       ctx.save();
       ctx.translate(e.x, e.y + bob);
       ctx.globalAlpha = alpha;
-      const r = e.radius * e.growth + 9;
+      const r = e.radius * e.growth + 10;
       if (e.isPollution) {
         ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 2.6;
@@ -2075,7 +2487,7 @@
         ctx.font = '700 9px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('REMOVE', 0, -r - 8);
+        ctx.fillText(e.category.toUpperCase(), 0, -r - 8);
       } else {
         ctx.strokeStyle = '#16a34a';
         ctx.lineWidth = 2.2;
@@ -2106,24 +2518,21 @@
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // Layer 1: Soft muted background
     drawBackgroundLayer();
-
-    // Layer 2: Grounded static Eco Ranger landmarks & obstacles
     drawStaticObstacles();
+    drawSelectedPairLink();
 
-    // Layer 3: High-contrast foreground objects (oil slicks underneath upright objects)
     for (let i = 0; i < state.entities.length; i++) {
-      if (state.entities[i].kind === 'oil') drawEntity(state.entities[i]);
+      if (state.entities[i].state === 'completed') drawEntity(state.entities[i]);
     }
     for (let i = 0; i < state.entities.length; i++) {
-      if (state.entities[i].kind !== 'oil') drawEntity(state.entities[i]);
+      if (state.entities[i].state !== 'completed' && state.entities[i].kind === 'oil') drawEntity(state.entities[i]);
+    }
+    for (let i = 0; i < state.entities.length; i++) {
+      if (state.entities[i].state !== 'completed' && state.entities[i].kind !== 'oil') drawEntity(state.entities[i]);
     }
 
-    // Layer 4: Edge canopy & subtle atmosphere
     drawCanopyAndAtmosphere();
-
-    // Layer 5: Short first-interaction hint (removed permanently after Step 2 success!)
     drawTutorialOverlay();
 
     if (state.scanPulse && state.scanPulse.active) {
@@ -2150,7 +2559,7 @@
       ctx.arc(x, y, 5.5 * (1 - o.t * 0.4), 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = o.color;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
     }
 
@@ -2208,16 +2617,14 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      lastFrameTime = 0;
-    }
+    if (!document.hidden) lastFrameTime = 0;
   });
 
   // --- Init ---
   function init() {
     fitCanvasToStage();
     updateBestDisplays();
-    seedCuratedScene(false);
+    resetOpeningObjects();
     setOverlayVisibility();
     updateHUD();
     updateCoordReadout();
