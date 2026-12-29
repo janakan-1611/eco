@@ -391,6 +391,7 @@
   const endEyebrow = document.getElementById('end-eyebrow');
   const endTitle = document.getElementById('end-title');
   const endSubtitle = document.getElementById('end-subtitle');
+  const endReasonEl = document.getElementById('end-reason');
   const statScore = document.getElementById('stat-score');
   const statCleared = document.getElementById('stat-cleared');
   const statAccuracy = document.getElementById('stat-accuracy');
@@ -746,6 +747,7 @@
       cleared: state.cleared,
       mistakes: state.mistakes,
       streak: state.streak,
+      mode: state.mode,
       purity: Math.round(state.purity),
       level: state.level,
       levelTotal: state.levelTotal,
@@ -1319,7 +1321,7 @@
     }
   }
 
-  function endGame(won) {
+  function endGame(won, reasonText = '') {
     clearHeldInput();
     state.mode = won ? 'victory' : 'gameover';
     if (state.score > state.bestScore) {
@@ -1329,12 +1331,20 @@
 
     const totalClicks = state.cleared + state.mistakes;
     const accuracy = totalClicks > 0 ? Math.round((state.cleared / totalClicks) * 100) : 100;
+    const defaultReason = won
+      ? `All ${state.levelTotal} pollution hazards identified, removed, and sorted in ${formatElapsed(state.elapsedSeconds)}.`
+      : 'Reserve purity reached 0% after disturbing untouched wildlife and flora.';
+    const finalReason = reasonText || defaultReason;
 
-    endEyebrow.textContent = won ? 'Patrol Complete' : 'Reserve Alert';
+    endEyebrow.textContent = won ? 'Level 1 Complete' : 'Reserve Alert';
     endTitle.textContent = won ? 'Reserve Restored!' : 'Reserve Overwhelmed';
     endSubtitle.textContent = won
-      ? `Willowbend Reserve restored in ${formatElapsed(state.elapsedSeconds)}. Great eye, Eco Ranger!`
-      : 'Pollution harmed too much of the reserve. Match hazards cleanly to their bins.';
+      ? `Willowbend Reserve is thriving again.`
+      : 'Try again to keep native wildlife undisturbed while clearing hazards.';
+    if (endReasonEl) {
+      endReasonEl.textContent = finalReason;
+      endReasonEl.className = won ? 'end-reason' : 'end-reason is-fail';
+    }
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -1345,7 +1355,7 @@
     updateHUD();
     restartBtn.focus();
     audio.playFinish(won);
-    announce(`${endTitle.textContent} Final score ${state.score}, removed ${state.cleared} hazards.`, true);
+    announce(`${endTitle.textContent} ${finalReason} Final score ${state.score}.`, true);
   }
 
   function triggerScan(originX = state.pointer.x, originY = state.pointer.y) {
@@ -1474,10 +1484,6 @@
     }
 
     updateHUD();
-
-    if (state.cleared >= state.levelTotal) {
-      endGame(true);
-    }
   }
 
   // --- Event Wiring (Pointer & Keyboard map to the exact same action* functions!) ---
@@ -1556,6 +1562,13 @@
 
     if (e.key === 'm' || e.key === 'M') {
       toggleMute();
+      return;
+    }
+
+    // R cleanly resets the Level 1 puzzle from any non-menu state (playing/paused/win/fail)
+    if ((e.key === 'r' || e.key === 'R') && state.mode !== 'menu') {
+      e.preventDefault();
+      startGame();
       return;
     }
 
@@ -1743,8 +1756,19 @@
 
     updateHUD();
 
-    if (activePlay && state.purity <= 0) {
-      endGame(false);
+    // Detect Level 1 success & stated failure condition directly from live play state
+    const pollutionItems = state.entities.filter((e) => e.isPollution);
+    const allHazardsCleaned =
+      pollutionItems.length === state.levelTotal &&
+      pollutionItems.every((e) => e.state === 'completed');
+
+    if (allHazardsCleaned) {
+      endGame(
+        true,
+        `All ${state.levelTotal} pollution hazards identified, removed, and sorted in ${formatElapsed(state.elapsedSeconds)}.`
+      );
+    } else if (state.purity <= 0) {
+      endGame(false, 'Reserve purity reached 0% after disturbing untouched wildlife and flora.');
     }
   }
 
