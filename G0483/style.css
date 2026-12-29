@@ -323,9 +323,43 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.55rem;
+  gap: 0.38rem 0.5rem;
   min-inline-size: 0;
   flex: 1 1 320px;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.18rem 0.32rem;
+  border-radius: 999px;
+  background: rgba(12, 28, 20, 0.36);
+  border: 1px solid rgba(247, 244, 233, 0.16);
+}
+
+.step-pill {
+  padding: 0.2rem 0.56rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgba(247, 244, 233, 0.66);
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.step-pill.is-current {
+  background: #f5b642;
+  color: #1f2414;
+}
+
+.step-pill.is-done {
+  background: #38a169;
+  color: #f8faf6;
+}
+
+.step-arrow {
+  font-size: 0.76rem;
+  color: rgba(247, 244, 233, 0.55);
 }
 
 .inst-chip {

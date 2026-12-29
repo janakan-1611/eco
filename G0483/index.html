@@ -83,10 +83,10 @@
         <div class="overlay-layer" id="overlay-layer">
           <!-- Title Overlay -->
           <section class="card start-card" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="game-title">
-            <div class="eyebrow">G0483 · Reserve Patrol</div>
+            <div class="eyebrow">G0483 · Eco Ranger</div>
             <h1 id="game-title">Verdant Watch</h1>
             <p class="subtitle">
-              Identify and remove pollution from Willowbend Reserve while leaving native wildlife and flora undisturbed.
+              Patrol Willowbend Reserve around its watchtower, bridge, and boulders. First <strong>identify</strong> the marked hazard, then <strong>remove</strong> it to keep the reserve thriving.
             </p>
             <div class="action-row">
               <button type="button" class="primary-btn" id="start-btn">Start Patrol</button>
@@ -139,9 +139,14 @@
       </div>
     </main>
 
-    <!-- Reserved Bottom Bar: Instructions & Retry -->
+    <!-- Reserved Bottom Bar: Two-Step Guide, Instructions & Retry -->
     <footer class="bottom-bar" id="bottom-bar" aria-label="Game instructions and retry controls">
       <div class="instructions-panel">
+        <div class="stepper" id="tutorial-stepper" aria-label="Two-step tutorial progress">
+          <span class="step-pill is-current" id="step-identify">1. Identify</span>
+          <span class="step-arrow" aria-hidden="true">→</span>
+          <span class="step-pill" id="step-remove">2. Remove</span>
+        </div>
         <span class="inst-chip inst-remove">
           <strong>Remove:</strong> bottles, cans, oil, barrels, bags, batteries
         </span>
@@ -149,7 +154,7 @@
           <strong>Protect:</strong> butterflies, lilies, pebbles, mushrooms, dragonflies
         </span>
         <span class="inst-chip inst-scan">
-          <kbd>Space</kbd> or right-click to Scan
+          <kbd>Space</kbd> Scan
         </span>
       </div>
 
