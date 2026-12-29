@@ -374,10 +374,13 @@
   const purityBar = document.getElementById('purity-bar');
   const purityFill = document.getElementById('purity-fill');
   const purityText = document.getElementById('purity-text');
+  const goalBar = document.getElementById('goal-bar');
+  const goalFill = document.getElementById('goal-fill');
+  const goalText = document.getElementById('goal-text');
   const scoreText = document.getElementById('score-text');
   const comboBadge = document.getElementById('combo-badge');
   const phaseText = document.getElementById('phase-text');
-  const timerText = document.getElementById('timer-text');
+  const elapsedText = document.getElementById('elapsed-text');
   const coordReadout = document.getElementById('coord-readout');
   const ruleFeedbackEl = document.getElementById('rule-feedback');
   const stepIdentifyEl = document.getElementById('step-identify');
@@ -655,6 +658,7 @@
     focusedId: 'poll-bottle-1', // Shared keyboard/pointer focus target ID (entity or bin)
     rangerCheer: 0,
     time: 0,
+    elapsedSeconds: 0, // Level 1 counts elapsed time UP (no unnecessary countdown)
     timeLeft: PATROL_SECONDS,
     level: 1,
     levelTotal: 5,
@@ -713,6 +717,7 @@
     state.scanPulse = null;
     state.shake = 0;
     state.flashBad = 0;
+    state.elapsedSeconds = 0;
     state.timeLeft = PATROL_SECONDS;
     state.level = 1;
     state.levelTotal = OPENING_ENTITIES.filter((e) => e.isPollution).length;
@@ -744,6 +749,7 @@
       purity: Math.round(state.purity),
       level: state.level,
       levelTotal: state.levelTotal,
+      elapsedSeconds: state.elapsedSeconds,
       lastResult: { ...state.lastResult },
       completedIds: Array.from(state.completedIds),
       pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
@@ -1207,6 +1213,13 @@
     endBestValue.textContent = String(state.bestScore);
   }
 
+  function formatElapsed(sec) {
+    const totalSec = Math.max(0, Math.floor(sec));
+    const mins = Math.floor(totalSec / 60);
+    const rem = totalSec % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+  }
+
   function updateHUD() {
     const purityRounded = Math.max(0, Math.min(100, Math.round(state.purity)));
     purityFill.style.width = `${purityRounded}%`;
@@ -1214,6 +1227,14 @@
     purityFill.classList.toggle('is-low', purityRounded < 32);
     purityBar.setAttribute('aria-valuenow', String(purityRounded));
     purityText.textContent = `${purityRounded}%`;
+
+    const goalPct = state.levelTotal > 0 ? Math.min(100, Math.round((state.cleared / state.levelTotal) * 100)) : 0;
+    if (goalFill) goalFill.style.width = `${goalPct}%`;
+    if (goalBar) {
+      goalBar.setAttribute('aria-valuemax', String(state.levelTotal));
+      goalBar.setAttribute('aria-valuenow', String(state.cleared));
+    }
+    if (goalText) goalText.textContent = `${state.cleared}/${state.levelTotal}`;
 
     scoreText.textContent = String(state.score);
     if (state.streak >= 2) {
@@ -1223,7 +1244,7 @@
       comboBadge.hidden = true;
     }
 
-    timerText.textContent = `${state.cleared}/${state.levelTotal}`;
+    if (elapsedText) elapsedText.textContent = formatElapsed(state.elapsedSeconds);
     phaseText.textContent = state.tutorialStep === 'active' ? 'Level 1' : 'Tutorial';
 
     const cooling = state.scanCooldown > 0;
@@ -1312,8 +1333,8 @@
     endEyebrow.textContent = won ? 'Patrol Complete' : 'Reserve Alert';
     endTitle.textContent = won ? 'Reserve Restored!' : 'Reserve Overwhelmed';
     endSubtitle.textContent = won
-      ? 'Willowbend Reserve is thriving again. Great eye, Eco Ranger!'
-      : 'Pollution spread faster than expected. Match hazards cleanly to their bins.';
+      ? `Willowbend Reserve restored in ${formatElapsed(state.elapsedSeconds)}. Great eye, Eco Ranger!`
+      : 'Pollution harmed too much of the reserve. Match hazards cleanly to their bins.';
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -1657,6 +1678,9 @@
     }
 
     if (state.mode !== 'playing') return;
+
+    // Count actual elapsed play time (no artificial countdown needed for Level 1)
+    state.elapsedSeconds += dt;
 
     // Evaluate queued Level 1 core rule action inside the existing update(dt) function
     processPendingActionInUpdate();

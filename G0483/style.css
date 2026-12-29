@@ -124,13 +124,34 @@ body {
   flex-shrink: 0;
 }
 
+.goal-pill {
+  color: #14532d;
+}
+
+.goal-track {
+  position: relative;
+  width: clamp(54px, 8vw, 96px);
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(23, 48, 38, 0.14);
+  overflow: hidden;
+}
+
+.goal-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1d4ed8, #16a34a);
+  transition: width 200ms ease-out;
+}
+
 .purity-pill {
   color: var(--forest);
 }
 
 .purity-track {
   position: relative;
-  width: clamp(58px, 9vw, 108px);
+  width: clamp(48px, 7vw, 84px);
   height: 9px;
   border-radius: 999px;
   background: rgba(23, 48, 38, 0.14);

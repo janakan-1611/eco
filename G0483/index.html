@@ -9,18 +9,17 @@
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Reserved Top HUD Row -->
-    <header class="hud-bar" id="hud" aria-label="Game status and controls">
+    <!-- Reserved Top Compact Level 1 HUD Row -->
+    <header class="hud-bar" id="hud" aria-label="Level 1 status and controls">
       <div class="hud-group hud-left">
-        <div class="brand-mark" aria-hidden="true">G0483</div>
-        <div class="hud-pill purity-pill" aria-label="Reserve purity">
-          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z"/>
-          </svg>
-          <div class="purity-track" role="progressbar" id="purity-bar" aria-label="Reserve purity percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84">
-            <div class="purity-fill" id="purity-fill"></div>
+        <div class="brand-mark" aria-hidden="true">G0483 · L1</div>
+
+        <div class="hud-pill goal-pill" aria-label="Level 1 cleanup goal progress">
+          <span class="hud-label">Goal</span>
+          <div class="goal-track" role="progressbar" id="goal-bar" aria-label="Hazards removed" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+            <div class="goal-fill" id="goal-fill"></div>
           </div>
-          <span class="hud-value" id="purity-text">84%</span>
+          <span class="hud-value" id="goal-text">0/5</span>
         </div>
 
         <div class="hud-pill score-pill">
@@ -31,9 +30,19 @@
       </div>
 
       <div class="hud-group hud-center">
-        <div class="hud-pill timer-pill">
-          <span class="phase-tag" id="phase-text">Level 1</span>
-          <span class="hud-value timer-value" id="timer-text">0/5</span>
+        <div class="hud-pill timer-pill" aria-label="Elapsed patrol time">
+          <span class="phase-tag" id="phase-text">Tutorial</span>
+          <span class="hud-value timer-value" id="elapsed-text">0:00</span>
+        </div>
+
+        <div class="hud-pill purity-pill" aria-label="Reserve purity">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z"/>
+          </svg>
+          <div class="purity-track" role="progressbar" id="purity-bar" aria-label="Reserve purity percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="86">
+            <div class="purity-fill" id="purity-fill"></div>
+          </div>
+          <span class="hud-value" id="purity-text">86%</span>
         </div>
       </div>
 
