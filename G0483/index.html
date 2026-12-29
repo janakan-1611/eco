@@ -12,7 +12,7 @@
     <!-- Reserved Top Compact Level 1 HUD Row -->
     <header class="hud-bar" id="hud" aria-label="Level 1 status and controls">
       <div class="hud-group hud-left">
-        <div class="brand-mark" aria-hidden="true">G0483 · L1</div>
+        <div class="brand-mark" id="brand-mark" aria-hidden="true">G0483 · L1</div>
 
         <div class="hud-pill goal-pill" aria-label="Level 1 cleanup goal progress">
           <span class="hud-label">Goal</span>
@@ -141,7 +141,8 @@
             </dl>
 
             <div class="action-row">
-              <button type="button" class="primary-btn" id="restart-btn">Retry Patrol</button>
+              <button type="button" class="primary-btn" id="next-level-btn" hidden>Next Level</button>
+              <button type="button" class="secondary-btn" id="restart-btn">Retry Patrol</button>
               <span class="best-pill">Best: <strong id="end-best-value">0</strong></span>
             </div>
           </section>

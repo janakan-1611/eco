@@ -20,11 +20,136 @@
     '3': 'bin-toxin',
   };
 
-  // --- River Curve Geometry (960 x 540 logical units) ---
+  // --- Separate Level Configurations (Level 1 original setup preserved verbatim) ---
+  const LEVEL_CONFIGS = {
+    1: {
+      level: 1,
+      badge: 'G0483 · L1',
+      label: 'Level 1',
+      isTutorial: true,
+      palette: 'morning',
+      bridges: [486],
+      riverOffset: 324,
+      riverAmp: 44,
+      startPurity: 86,
+      obstacles: [
+        { id: 'watchtower', x: 180, y: 124, rx: 68, ry: 52 },
+        { id: 'station', x: 382, y: 158, rx: 72, ry: 34 },
+        { id: 'signpost', x: 584, y: 174, rx: 28, ry: 22 },
+        { id: 'boulderA', x: 742, y: 152, rx: 46, ry: 26 },
+        { id: 'boulderB', x: 248, y: 454, rx: 42, ry: 24 },
+        { id: 'boulderC', x: 724, y: 432, rx: 38, ry: 22 },
+      ],
+      extraLog: null,
+      // Uses the exact original OPENING_ENTITIES array unchanged!
+      entities: null,
+      dualTargets: false,
+      dynamicHazards: false,
+      precisionHit: true,
+    },
+    2: {
+      level: 2,
+      badge: 'G0483 · L2',
+      label: 'Level 2',
+      isTutorial: false,
+      palette: 'golden',
+      bridges: [272, 686],
+      riverOffset: 300,
+      riverAmp: 58,
+      startPurity: 82,
+      obstacles: [
+        { id: 'watchtower', x: 180, y: 124, rx: 68, ry: 52 },
+        { id: 'station', x: 382, y: 158, rx: 72, ry: 34 },
+        { id: 'signpost', x: 584, y: 174, rx: 28, ry: 22 },
+        { id: 'boulderA', x: 790, y: 158, rx: 44, ry: 24 },
+        { id: 'boulderB', x: 210, y: 452, rx: 42, ry: 22 },
+        { id: 'fallenLog', x: 488, y: 442, rx: 56, ry: 18 },
+      ],
+      extraLog: { x: 488, y: 442, w: 108, h: 24 },
+      dualTargets: true,
+      dynamicHazards: true,
+      precisionHit: true,
+      entities: [
+        // Protected wildlife & flora placed tightly beside hazards for precision checks
+        {
+          id: 'l2-nature-butterfly', isPollution: false, kind: 'butterfly', label: 'Blue Morpho',
+          pairId: null, category: 'nature', position: { x: 472, y: 224 }, shape: { type: 'circle', r: 20 },
+          resetValue: { x: 472, y: 224, angle: 0, state: 'idle', growth: 1, wobble: 0, scanTag: 0 }, persistent: true,
+        },
+        {
+          id: 'l2-nature-lilypad', isPollution: false, kind: 'lilypad', label: 'Lotus Lily',
+          pairId: null, category: 'nature', position: { x: 384, y: 312 }, shape: { type: 'circle', r: 21 },
+          resetValue: { x: 384, y: 312, angle: 0.2, state: 'idle', growth: 1, wobble: 0, scanTag: 0 }, persistent: true,
+        },
+        {
+          id: 'l2-nature-dragonfly', isPollution: false, kind: 'dragonfly', label: 'Golden Dragonfly',
+          pairId: null, category: 'nature', position: { x: 618, y: 294 }, shape: { type: 'circle', r: 19 },
+          resetValue: { x: 618, y: 294, angle: -0.1, state: 'idle', growth: 1, wobble: 0, scanTag: 0 }, persistent: true,
+        },
+        {
+          id: 'l2-nature-mushroom', isPollution: false, kind: 'mushroom', label: 'Woodland Mushroom',
+          pairId: null, category: 'nature', position: { x: 356, y: 438 }, shape: { type: 'circle', r: 19 },
+          resetValue: { x: 356, y: 438, angle: 0.04, state: 'idle', growth: 1, wobble: 0, scanTag: 0 }, persistent: true,
+        },
+        {
+          id: 'l2-nature-pebble', isPollution: false, kind: 'pebble', label: 'River Pebble',
+          pairId: null, category: 'nature', position: { x: 814, y: 342 }, shape: { type: 'ellipse', rx: 19, ry: 14 },
+          resetValue: { x: 814, y: 342, angle: -0.15, state: 'idle', growth: 1, wobble: 0, scanTag: 0 }, persistent: true,
+        },
+        // 6 Level 2 Hazards — starts with DUAL SIMULTANEOUS ACTIVE TARGETS + dynamic drift!
+        {
+          id: 'l2-battery-1', isPollution: true, kind: 'battery', label: 'Leaking Battery',
+          pairId: 'bin-metal', category: 'metal', points: 150, heal: 3.6, drain: 0.55,
+          position: { x: 526, y: 212 }, shape: { type: 'rect', w: 22, h: 28 },
+          drift: { ax: 0, ay: 0, speed: 0 },
+          resetValue: { x: 526, y: 212, angle: -0.15, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+        {
+          id: 'l2-oil-1', isPollution: true, kind: 'oil', label: 'Drifting Oil Slick',
+          pairId: 'bin-toxin', category: 'toxin', points: 180, heal: 4.2, drain: 0.65,
+          position: { x: 516, y: 320 }, shape: { type: 'ellipse', rx: 30, ry: 20 },
+          drift: { ax: 36, ay: 10, speed: 0.9 },
+          resetValue: { x: 516, y: 320, angle: 0, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+        {
+          id: 'l2-bottle-1', isPollution: true, kind: 'bottle', label: 'Plastic Bottle',
+          pairId: 'bin-plastic', category: 'plastic', points: 120, heal: 3.0, drain: 0.45,
+          position: { x: 162, y: 266 }, shape: { type: 'capsule', w: 24, h: 34 },
+          drift: { ax: 0, ay: 0, speed: 0 },
+          resetValue: { x: 162, y: 266, angle: 0.25, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+        {
+          id: 'l2-barrel-1', isPollution: true, kind: 'barrel', label: 'Toxic Barrel',
+          pairId: 'bin-toxin', category: 'toxin', points: 200, heal: 4.5, drain: 0.72,
+          position: { x: 836, y: 222 }, shape: { type: 'rect', w: 32, h: 40 },
+          drift: { ax: 0, ay: 0, speed: 0 },
+          resetValue: { x: 836, y: 222, angle: -0.06, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+        {
+          id: 'l2-can-1', isPollution: true, kind: 'can', label: 'Crushed Can',
+          pairId: 'bin-metal', category: 'metal', points: 130, heal: 2.8, drain: 0.42,
+          position: { x: 652, y: 448 }, shape: { type: 'capsule', w: 24, h: 30 },
+          drift: { ax: 0, ay: 0, speed: 0 },
+          resetValue: { x: 652, y: 448, angle: -0.38, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+        {
+          id: 'l2-bag-1', isPollution: true, kind: 'bag', label: 'Windblown Bag',
+          pairId: 'bin-plastic', category: 'plastic', points: 150, heal: 3.4, drain: 0.5,
+          position: { x: 312, y: 412 }, shape: { type: 'circle', r: 22 },
+          drift: { ax: 24, ay: 14, speed: 1.15 },
+          resetValue: { x: 312, y: 412, angle: 0.14, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
+        },
+      ],
+    },
+  };
+
+  let activeConfig = LEVEL_CONFIGS[1];
+
+  // --- River Curve Geometry (driven by active level config) ---
   function riverCenterY(x) {
     return (
-      324 +
-      Math.sin((x / WORLD_W) * Math.PI * 1.85 - 0.5) * 44 +
+      activeConfig.riverOffset +
+      Math.sin((x / WORLD_W) * Math.PI * 1.85 - 0.5) * activeConfig.riverAmp +
       Math.cos((x / WORLD_W) * Math.PI * 2.9 + 0.6) * 14
     );
   }
@@ -39,22 +164,17 @@
   }
 
   function isOnBridge(x, y) {
-    return Math.abs(x - BRIDGE_X) < 48 && Math.abs(y - riverCenterY(BRIDGE_X)) < 88;
+    for (let i = 0; i < activeConfig.bridges.length; i++) {
+      const bx = activeConfig.bridges[i];
+      if (Math.abs(x - bx) < 48 && Math.abs(y - riverCenterY(bx)) < 88) return true;
+    }
+    return false;
   }
 
-  // --- Static Reserve Obstacles (solid landmarks) ---
-  const staticObstacles = [
-    { id: 'watchtower', x: 180, y: 124, rx: 68, ry: 52 },
-    { id: 'station', x: 382, y: 158, rx: 72, ry: 34 },
-    { id: 'signpost', x: 584, y: 174, rx: 28, ry: 22 },
-    { id: 'boulderA', x: 742, y: 152, rx: 46, ry: 26 },
-    { id: 'boulderB', x: 248, y: 454, rx: 42, ry: 24 },
-    { id: 'boulderC', x: 724, y: 432, rx: 38, ry: 22 },
-  ];
-
   function isNearStaticObstacle(x, y, pad = 0) {
-    for (let i = 0; i < staticObstacles.length; i++) {
-      const o = staticObstacles[i];
+    const list = activeConfig.obstacles;
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
       const dx = (x - o.x) / (o.rx + pad);
       const dy = (y - o.y) / (o.ry + pad);
       if (dx * dx + dy * dy <= 1) return true;
@@ -343,6 +463,7 @@
       inWater: isInWater(bp.resetValue.x, bp.resetValue.y, 6),
       isTutorialTarget: Boolean(bp.isTutorialTarget),
       persistent: Boolean(bp.persistent),
+      drift: bp.drift ? { ...bp.drift } : null,
       wakeAnim: bp.resetValue.state === 'inactive' ? 0 : 1,
       completedAt: null,
     };
@@ -362,7 +483,9 @@
   const resumeBtn = document.getElementById('resume-btn');
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const restartBtn = document.getElementById('restart-btn');
+  const nextLevelBtn = document.getElementById('next-level-btn');
   const retryBtn = document.getElementById('retry-btn');
+  const brandMark = document.getElementById('brand-mark');
   const scanBtn = document.getElementById('scan-btn');
   const scanLabel = document.getElementById('scan-label');
   const scanCooldownEl = document.getElementById('scan-cooldown');
@@ -698,20 +821,20 @@
     inputState.pointerDown = false;
   }
 
-  // --- Deterministic Reset to Exact Opening Arrangement ---
-  function resetOpeningObjects() {
+  // --- Deterministic Reset to Exact Opening Arrangement for any Level (1 or 2) ---
+  function resetOpeningObjects(levelNum = 1) {
+    const cfg = LEVEL_CONFIGS[levelNum] || LEVEL_CONFIGS[1];
+    activeConfig = cfg;
+    const blueprint = cfg.entities || OPENING_ENTITIES;
+
     clearHeldInput();
     state.bins = BIN_BLUEPRINT.map(cloneBinFromBlueprint);
-    state.entities = OPENING_ENTITIES.map(cloneEntityFromBlueprint);
+    state.entities = blueprint.map(cloneEntityFromBlueprint);
     state.particles = [];
     state.floaters = [];
     state.orbs = [];
     state.selectedEntityId = null;
-    state.focusedId = 'poll-bottle-1';
     state.hoveredId = null;
-    state.tutorialStep = 'identify';
-    state.hintRemoved = false;
-    state.tutorialTargetId = 'poll-bottle-1';
     state.rangerCheer = 0;
     state.nextDynamicId = 1;
     state.scanCooldown = 0;
@@ -720,21 +843,37 @@
     state.flashBad = 0;
     state.elapsedSeconds = 0;
     state.timeLeft = PATROL_SECONDS;
-    state.level = 1;
-    state.levelTotal = OPENING_ENTITIES.filter((e) => e.isPollution).length;
+    state.level = cfg.level;
+    state.levelTotal = blueprint.filter((e) => e.isPollution).length;
     state.pendingAction = null;
     state.completedIds.clear();
-    state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
-    state.purity = 86;
+    state.purity = cfg.startPurity;
     state.score = 0;
     state.cleared = 0;
     state.mistakes = 0;
     state.streak = 0;
     state.bestStreak = 0;
-    state.phase = 'Morning';
-    state.lastPhase = 'Morning';
     state.spawnTimer = 2.4;
     state.natureTimer = 3.6;
+
+    if (cfg.isTutorial) {
+      state.tutorialStep = 'identify';
+      state.hintRemoved = false;
+      state.tutorialTargetId = 'poll-bottle-1';
+      state.focusedId = 'poll-bottle-1';
+      state.phase = 'Morning';
+      state.lastPhase = 'Morning';
+      state.lastResult = { text: 'Ready — select marked bottle', tone: 'neutral', ok: true, reason: 'reset' };
+    } else {
+      state.tutorialStep = 'active';
+      state.hintRemoved = true;
+      state.tutorialTargetId = null;
+      const firstActive = state.entities.find((e) => e.isPollution);
+      state.focusedId = firstActive ? firstActive.id : null;
+      state.phase = cfg.label;
+      state.lastPhase = cfg.label;
+      state.lastResult = { text: 'Level 2 — dual targets & drifting hazards', tone: 'select', ok: true, reason: 'level2-start' };
+    }
   }
 
   function getArrangementSnapshot() {
@@ -1247,7 +1386,10 @@
     }
 
     if (elapsedText) elapsedText.textContent = formatElapsed(state.elapsedSeconds);
-    phaseText.textContent = state.tutorialStep === 'active' ? 'Level 1' : 'Tutorial';
+    if (brandMark) brandMark.textContent = activeConfig.badge;
+    phaseText.textContent = activeConfig.isTutorial
+      ? (state.tutorialStep === 'active' ? 'Level 1' : 'Tutorial')
+      : activeConfig.label;
 
     const cooling = state.scanCooldown > 0;
     scanBtn.setAttribute('aria-disabled', String(cooling));
@@ -1297,14 +1439,25 @@
         : '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
   }
 
-  function startGame() {
+  function startGame(levelNum = 1) {
     audio.unlock();
-    resetOpeningObjects();
+    resetOpeningObjects(levelNum);
     state.mode = 'playing';
     setOverlayVisibility();
     updateHUD();
     updateCoordReadout();
-    announce('Step 1: Select the marked plastic bottle with Enter/Space or click.', true);
+    announce(
+      levelNum === 2
+        ? 'Level 2 started: dual simultaneous targets and dynamic hazards active.'
+        : 'Step 1: Select the marked plastic bottle with Enter/Space or click.',
+      true
+    );
+  }
+
+  function startNextLevel() {
+    if (LEVEL_CONFIGS[state.level + 1]) {
+      startGame(state.level + 1);
+    }
   }
 
   function togglePause() {
@@ -1335,16 +1488,21 @@
       ? `All ${state.levelTotal} pollution hazards identified, removed, and sorted in ${formatElapsed(state.elapsedSeconds)}.`
       : 'Reserve purity reached 0% after disturbing untouched wildlife and flora.';
     const finalReason = reasonText || defaultReason;
+    const hasNextLevel = Boolean(won && LEVEL_CONFIGS[state.level + 1]);
 
-    endEyebrow.textContent = won ? 'Level 1 Complete' : 'Reserve Alert';
-    endTitle.textContent = won ? 'Reserve Restored!' : 'Reserve Overwhelmed';
+    endEyebrow.textContent = won ? `Level ${state.level} Complete` : 'Reserve Alert';
+    endTitle.textContent = won ? (hasNextLevel ? 'Level 1 Cleared!' : 'Reserve Restored!') : 'Reserve Overwhelmed';
     endSubtitle.textContent = won
-      ? `Willowbend Reserve is thriving again.`
+      ? (hasNextLevel ? 'Ready for dual simultaneous targets and drifting hazards?' : 'Both levels complete — Willowbend Reserve is thriving!')
       : 'Try again to keep native wildlife undisturbed while clearing hazards.';
     if (endReasonEl) {
       endReasonEl.textContent = finalReason;
       endReasonEl.className = won ? 'end-reason' : 'end-reason is-fail';
     }
+    if (nextLevelBtn) {
+      nextLevelBtn.hidden = !hasNextLevel;
+    }
+    restartBtn.textContent = won && !hasNextLevel ? 'Play Level 1' : 'Retry Level';
 
     statScore.textContent = String(state.score);
     statCleared.textContent = String(state.cleared);
@@ -1353,7 +1511,7 @@
     updateBestDisplays();
     setOverlayVisibility();
     updateHUD();
-    restartBtn.focus();
+    (hasNextLevel && nextLevelBtn ? nextLevelBtn : restartBtn).focus();
     audio.playFinish(won);
     announce(`${endTitle.textContent} ${finalReason} Final score ${state.score}.`, true);
   }
@@ -1487,11 +1645,16 @@
   }
 
   // --- Event Wiring (Pointer & Keyboard map to the exact same action* functions!) ---
-  startBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => startGame(1));
   resumeBtn.addEventListener('click', togglePause);
-  pauseRestartBtn.addEventListener('click', startGame);
-  restartBtn.addEventListener('click', startGame);
-  retryBtn.addEventListener('click', startGame);
+  pauseRestartBtn.addEventListener('click', () => startGame(state.level));
+  restartBtn.addEventListener('click', () => {
+    // On final victory (no next level), Play Level 1 starts fresh at Level 1; otherwise retry current level
+    const nextExists = Boolean(LEVEL_CONFIGS[state.level + 1]);
+    startGame(state.mode === 'victory' && !nextExists ? 1 : state.level);
+  });
+  if (nextLevelBtn) nextLevelBtn.addEventListener('click', startNextLevel);
+  retryBtn.addEventListener('click', () => startGame(state.level));
   pauseBtn.addEventListener('click', togglePause);
   muteBtn.addEventListener('click', toggleMute);
   scanBtn.addEventListener('click', () => triggerScan(WORLD_W * 0.5, WORLD_H * 0.5));
@@ -1565,10 +1728,17 @@
       return;
     }
 
-    // R cleanly resets the Level 1 puzzle from any non-menu state (playing/paused/win/fail)
+    // R cleanly resets the current level from any non-menu state
     if ((e.key === 'r' || e.key === 'R') && state.mode !== 'menu') {
       e.preventDefault();
-      startGame();
+      startGame(state.level);
+      return;
+    }
+
+    // N advances to Level 2 from the Level 1 victory screen
+    if ((e.key === 'n' || e.key === 'N') && state.mode === 'victory' && LEVEL_CONFIGS[state.level + 1]) {
+      e.preventDefault();
+      startNextLevel();
       return;
     }
 
@@ -1688,6 +1858,11 @@
         e.x = e.baseX + Math.sin(e.age * 1.1 + e.driftPhase) * 18;
         e.y = e.baseY + Math.cos(e.age * 1.6 + e.driftPhase) * 10;
       }
+      // Level 2 dynamic hazards drift smoothly (requires precision timing & bounds contact)
+      if (activeConfig.dynamicHazards && e.isPollution && e.drift && e.drift.speed > 0 && e.state !== 'completed') {
+        e.x = e.baseX + Math.sin(e.age * e.drift.speed + e.driftPhase) * e.drift.ax;
+        e.y = e.baseY + Math.cos(e.age * e.drift.speed * 0.8 + e.driftPhase) * e.drift.ay;
+      }
     }
 
     if (state.mode !== 'playing') return;
@@ -1789,12 +1964,20 @@
 
   function drawBackgroundLayer() {
     const vitality = Math.max(0, Math.min(1, state.purity / 100));
+    const isGolden = activeConfig.palette === 'golden';
 
     const groundGrad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
-    groundGrad.addColorStop(0, '#a8c2a5');
-    groundGrad.addColorStop(0.18, vitality > 0.45 ? '#96b58f' : '#8ea386');
-    groundGrad.addColorStop(0.6, vitality > 0.45 ? '#88a883' : '#86977f');
-    groundGrad.addColorStop(1, vitality > 0.45 ? '#759672' : '#73826d');
+    if (isGolden) {
+      groundGrad.addColorStop(0, '#c6bd98');
+      groundGrad.addColorStop(0.22, '#aab087');
+      groundGrad.addColorStop(0.65, '#96a076');
+      groundGrad.addColorStop(1, '#7f8c64');
+    } else {
+      groundGrad.addColorStop(0, '#a8c2a5');
+      groundGrad.addColorStop(0.18, vitality > 0.45 ? '#96b58f' : '#8ea386');
+      groundGrad.addColorStop(0.6, vitality > 0.45 ? '#88a883' : '#86977f');
+      groundGrad.addColorStop(1, vitality > 0.45 ? '#759672' : '#73826d');
+    }
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
@@ -2203,31 +2386,58 @@
     drawBoulder(220, 464, 17, 10, -0.12);
     drawBoulder(724, 432, 24, 14, 0.2);
 
-    const by = riverCenterY(BRIDGE_X);
-    const bh = riverHalfWidth(BRIDGE_X) + 21;
-    ctx.save();
-    ctx.translate(BRIDGE_X, by);
-    ctx.fillStyle = 'rgba(22, 44, 52, 0.24)';
-    ctx.fillRect(-29, -bh + 8, 65, bh * 2 - 8);
-    ctx.fillStyle = '#9c7048';
-    ctx.fillRect(-32, -bh, 64, bh * 2);
-    ctx.strokeStyle = '#68482c';
-    ctx.lineWidth = 1.5;
-    for (let py = -bh + 9; py < bh; py += 12) {
-      ctx.beginPath();
-      ctx.moveTo(-32, py);
-      ctx.lineTo(32, py);
-      ctx.stroke();
+    // Draw bridge(s) from active level config (Level 1: single center bridge; Level 2: twin bridges!)
+    for (let bi = 0; bi < activeConfig.bridges.length; bi++) {
+      const bx = activeConfig.bridges[bi];
+      const by = riverCenterY(bx);
+      const bh = riverHalfWidth(bx) + 21;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.fillStyle = 'rgba(22, 44, 52, 0.24)';
+      ctx.fillRect(-29, -bh + 8, 65, bh * 2 - 8);
+      ctx.fillStyle = '#9c7048';
+      ctx.fillRect(-32, -bh, 64, bh * 2);
+      ctx.strokeStyle = '#68482c';
+      ctx.lineWidth = 1.5;
+      for (let py = -bh + 9; py < bh; py += 12) {
+        ctx.beginPath();
+        ctx.moveTo(-32, py);
+        ctx.lineTo(32, py);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#755030';
+      ctx.fillRect(-35, -bh, 7, bh * 2);
+      ctx.fillRect(28, -bh, 7, bh * 2);
+      ctx.fillStyle = '#bd9268';
+      ctx.fillRect(-37, -bh, 10, 9);
+      ctx.fillRect(27, -bh, 10, 9);
+      ctx.fillRect(-37, bh - 9, 10, 9);
+      ctx.fillRect(27, bh - 9, 10, 9);
+      ctx.restore();
     }
-    ctx.fillStyle = '#755030';
-    ctx.fillRect(-35, -bh, 7, bh * 2);
-    ctx.fillRect(28, -bh, 7, bh * 2);
-    ctx.fillStyle = '#bd9268';
-    ctx.fillRect(-37, -bh, 10, 9);
-    ctx.fillRect(27, -bh, 10, 9);
-    ctx.fillRect(-37, bh - 9, 10, 9);
-    ctx.fillRect(27, bh - 9, 10, 9);
-    ctx.restore();
+
+    // Level 2 fallen mossy log obstacle
+    if (activeConfig.extraLog) {
+      const log = activeConfig.extraLog;
+      ctx.save();
+      ctx.translate(log.x, log.y);
+      ctx.fillStyle = 'rgba(24, 38, 26, 0.24)';
+      ctx.beginPath();
+      ctx.roundRect(-log.w / 2 + 3, -log.h / 2 + 5, log.w, log.h, 12);
+      ctx.fill();
+      ctx.fillStyle = '#785134';
+      ctx.strokeStyle = '#432b19';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-log.w / 2, -log.h / 2, log.w, log.h, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5e8251';
+      ctx.beginPath();
+      ctx.ellipse(-18, -6, 22, 6, -0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawCanopyAndAtmosphere() {
