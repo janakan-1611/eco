@@ -387,6 +387,10 @@ body {
   color: #b4f2ea;
 }
 
+.inst-bind {
+  color: #f4f1e4;
+}
+
 kbd {
   display: inline-block;
   padding: 0.08rem 0.34rem;

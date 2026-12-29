@@ -47,7 +47,7 @@
           <span class="btn-label" id="scan-label">Scan</span>
           <span class="scan-cooldown" id="scan-cooldown" aria-hidden="true"></span>
         </button>
-        <span id="scan-hint" class="visually-hidden">Press Space or right-click to reveal pollution hazards briefly.</span>
+        <span id="scan-hint" class="visually-hidden">Press F or right-click to reveal pollution hazards and natural features briefly.</span>
 
         <button type="button" class="hud-btn icon-btn" id="pause-btn" aria-label="Pause patrol" aria-pressed="false">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" id="pause-icon">
@@ -139,22 +139,28 @@
       </div>
     </main>
 
-    <!-- Reserved Bottom Bar: Two-Step Guide, Instructions & Retry -->
-    <footer class="bottom-bar" id="bottom-bar" aria-label="Game instructions and retry controls">
+    <!-- Reserved Bottom Bar: Two-Step Guide, Controls Bindings & Retry -->
+    <footer class="bottom-bar" id="bottom-bar" aria-label="Game controls, instructions, and retry">
       <div class="instructions-panel">
         <div class="stepper" id="tutorial-stepper" aria-label="Two-step tutorial progress">
           <span class="step-pill is-current" id="step-identify">1. Identify</span>
           <span class="step-arrow" aria-hidden="true">→</span>
           <span class="step-pill" id="step-remove">2. Remove</span>
         </div>
-        <span class="inst-chip inst-remove">
-          <strong>Pairs:</strong> select hazard → match bin or click again
+        <span class="inst-chip inst-bind">
+          <kbd>Arrows</kbd>/<kbd>WASD</kbd> Focus
         </span>
-        <span class="inst-chip inst-protect">
-          <strong>Protect:</strong> butterflies, lilies, pebbles, mushrooms, dragonflies
+        <span class="inst-chip inst-bind">
+          <kbd>Enter</kbd>/<kbd>Space</kbd> or Click: Identify / Remove
+        </span>
+        <span class="inst-chip inst-bind">
+          <kbd>1</kbd> Plastic · <kbd>2</kbd> Metal · <kbd>3</kbd> Toxin
         </span>
         <span class="inst-chip inst-scan">
-          <kbd>Space</kbd> Scan
+          <kbd>F</kbd> / Right-Click: Scan
+        </span>
+        <span class="inst-chip inst-bind">
+          <kbd>P</kbd> Pause · <kbd>M</kbd> Mute
         </span>
       </div>
 

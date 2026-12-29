@@ -13,6 +13,13 @@
   const RANGER_POS = { x: 294, y: 168 };
   const BRIDGE_X = 486;
 
+  // --- Shared Control Bindings (Single Source of Truth for Display & Handlers) ---
+  const BIN_HOTKEYS = {
+    '1': 'bin-plastic',
+    '2': 'bin-metal',
+    '3': 'bin-toxin',
+  };
+
   // --- River Curve Geometry (960 x 540 logical units) ---
   function riverCenterY(x) {
     return (
@@ -57,15 +64,13 @@
 
   // =========================================================================
   // --- DECLARATIVE OPENING BLUEPRINT (Position, Shape, State, Reset Value) ---
-  // Every interactive object and sorting bin has an explicit position, shape,
-  // lifecycle state ('inactive' | 'idle' | 'selected' | 'completed'), and
-  // immutable resetValue so Reset reproduces the opening arrangement exactly.
   // =========================================================================
   const BIN_BLUEPRINT = [
     {
       id: 'bin-plastic',
       category: 'plastic',
       label: 'PLASTIC',
+      hotkey: '1',
       color: '#2563eb',
       lidColor: '#60a5fa',
       position: { x: 348, y: 158 },
@@ -76,6 +81,7 @@
       id: 'bin-metal',
       category: 'metal',
       label: 'METAL',
+      hotkey: '2',
       color: '#d97706',
       lidColor: '#fbbf24',
       position: { x: 386, y: 158 },
@@ -86,6 +92,7 @@
       id: 'bin-toxin',
       category: 'toxin',
       label: 'TOXIN',
+      hotkey: '3',
       color: '#15803d',
       lidColor: '#4ade80',
       position: { x: 424, y: 158 },
@@ -95,7 +102,7 @@
   ];
 
   const OPENING_ENTITIES = [
-    // --- Protected Native Flora & Fauna (avoid removing) ---
+    // Protected Native Flora & Fauna (untouched natural features)
     {
       id: 'nature-butterfly',
       isPollution: false,
@@ -157,8 +164,7 @@
       persistent: true,
     },
 
-    // --- Interactive Pollution Pairs (each paired with a Recycling Bin) ---
-    // Step 1/2 opening featured pair: starts 'idle' (active!)
+    // Interactive Pollution Pairs
     {
       id: 'poll-bottle-1',
       isPollution: true,
@@ -174,7 +180,6 @@
       isTutorialTarget: true,
       resetValue: { x: 404, y: 252, angle: -0.26, state: 'idle', growth: 1, wobble: 0, scanTag: 0 },
     },
-    // Later hazards: start strictly 'inactive' until the first pair reaches 'completed'
     {
       id: 'poll-oil-1',
       isPollution: true,
@@ -237,7 +242,6 @@
     },
   ];
 
-  // Dynamic patrol pool after onboarding completes
   const POLLUTION_DEFS = [
     { kind: 'bottle', label: 'Plastic Bottle', category: 'plastic', pairId: 'bin-plastic', points: 100, shape: { type: 'capsule', w: 26, h: 36 }, zone: 'any', heal: 2.8, drain: 0.45 },
     { kind: 'can', label: 'Crushed Can', category: 'metal', pairId: 'bin-metal', points: 110, shape: { type: 'capsule', w: 26, h: 32 }, zone: 'land', heal: 2.8, drain: 0.42 },
@@ -255,7 +259,7 @@
     { kind: 'dragonfly', label: 'Golden Dragonfly', shape: { type: 'circle', r: 20 }, zone: 'water' },
   ];
 
-  // --- Helper: Shape Radius / Hit Testing ---
+  // --- Shape Geometry Helpers ---
   function shapeRadius(shape) {
     if (shape.type === 'circle') return shape.r;
     if (shape.type === 'ellipse') return Math.max(shape.rx, shape.ry);
@@ -277,9 +281,8 @@
       const ry = s.ry * scale + extraPad;
       return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
     }
-    // rect / capsule
-    const hw = (s.w * scale) * 0.5 + extraPad;
-    const hh = (s.h * scale) * 0.5 + extraPad;
+    const hw = s.w * scale * 0.5 + extraPad;
+    const hh = s.h * scale * 0.5 + extraPad;
     return Math.abs(dx) <= hw && Math.abs(dy) <= hh;
   }
 
@@ -289,12 +292,12 @@
     return Math.abs(px - bin.position.x) <= hw && Math.abs(py - bin.position.y) <= hh;
   }
 
-  // --- Factory Builders from Blueprint ---
   function cloneBinFromBlueprint(bp) {
     return {
       id: bp.id,
       category: bp.category,
       label: bp.label,
+      hotkey: bp.hotkey,
       color: bp.color,
       lidColor: bp.lidColor,
       position: { x: bp.position.x, y: bp.position.y },
@@ -325,7 +328,7 @@
       shape: { ...bp.shape },
       radius: shapeRadius(bp.shape),
       angle: bp.resetValue.angle,
-      state: bp.resetValue.state, // 'inactive' | 'idle' | 'selected' | 'completed'
+      state: bp.resetValue.state,
       resetValue: { ...bp.resetValue },
       spawnAnim: 1,
       wobble: bp.resetValue.wobble,
@@ -445,7 +448,7 @@
     }
   }
 
-  // --- Sound Engine (Web Audio API, zero external assets) ---
+  // --- Sound Engine (Web Audio API) ---
   const audio = {
     ctx: null,
     muted: false,
@@ -456,6 +459,21 @@
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) this.ctx = new AudioCtx();
+    },
+    playFocus() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(380, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.05, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
     },
     playSelect() {
       if (this.muted || !this.ctx) return;
@@ -613,6 +631,13 @@
     drift: 0.4 + (i % 4) * 0.2,
   }));
 
+  // --- Shared Held Input Tracker (cleared reliably on blur / visibilitychange) ---
+  const heldKeys = new Set();
+  const inputState = {
+    pointerDown: false,
+    lastInputMode: 'pointer', // 'pointer' | 'keyboard'
+  };
+
   // --- Game State ---
   const state = {
     mode: 'menu', // 'menu' | 'playing' | 'paused' | 'victory' | 'gameover'
@@ -620,6 +645,7 @@
     hintRemoved: false,
     tutorialTargetId: 'poll-bottle-1',
     selectedEntityId: null,
+    focusedId: 'poll-bottle-1', // Shared keyboard/pointer focus target ID (entity or bin)
     rangerCheer: 0,
     time: 0,
     timeLeft: PATROL_SECONDS,
@@ -649,14 +675,21 @@
     lastAnnounceAt: 0,
   };
 
+  function clearHeldInput() {
+    heldKeys.clear();
+    inputState.pointerDown = false;
+  }
+
   // --- Deterministic Reset to Exact Opening Arrangement ---
   function resetOpeningObjects() {
+    clearHeldInput();
     state.bins = BIN_BLUEPRINT.map(cloneBinFromBlueprint);
     state.entities = OPENING_ENTITIES.map(cloneEntityFromBlueprint);
     state.particles = [];
     state.floaters = [];
     state.orbs = [];
     state.selectedEntityId = null;
+    state.focusedId = 'poll-bottle-1';
     state.hoveredId = null;
     state.tutorialStep = 'identify';
     state.hintRemoved = false;
@@ -685,9 +718,14 @@
       tutorialStep: state.tutorialStep,
       hintRemoved: state.hintRemoved,
       selectedEntityId: state.selectedEntityId,
+      focusedId: state.focusedId,
       score: state.score,
       cleared: state.cleared,
+      mistakes: state.mistakes,
+      streak: state.streak,
       purity: Math.round(state.purity),
+      heldKeys: Array.from(heldKeys),
+      pointerDown: inputState.pointerDown,
       bins: state.bins.map((b) => ({
         id: b.id,
         position: { ...b.position },
@@ -708,7 +746,6 @@
     };
   }
 
-  // Expose read-only inspection snapshot for verification without mutating game state
   window.verdantWatchSnapshot = getArrangementSnapshot;
 
   function announce(message, force = false) {
@@ -719,6 +756,103 @@
     window.setTimeout(() => {
       liveAnnouncer.textContent = message;
     }, 10);
+  }
+
+  // --- Shared Focus Navigation List (Spatial Arrows / WASD) ---
+  function getFocusableTargets() {
+    const list = [];
+    for (let i = 0; i < state.bins.length; i++) {
+      const b = state.bins[i];
+      list.push({ id: b.id, type: 'bin', x: b.position.x, y: b.position.y, label: `${b.label} bin`, ref: b });
+    }
+    for (let i = 0; i < state.entities.length; i++) {
+      const e = state.entities[i];
+      list.push({
+        id: e.id,
+        type: 'entity',
+        x: e.x,
+        y: e.y,
+        label: e.state === 'completed' ? `Cleaned: ${e.label}` : e.isPollution ? e.label : `Untouched nature: ${e.label}`,
+        ref: e,
+      });
+    }
+    return list;
+  }
+
+  function findFocusTargetById(id) {
+    if (!id) return null;
+    const bin = state.bins.find((b) => b.id === id);
+    if (bin) return { id: bin.id, type: 'bin', x: bin.position.x, y: bin.position.y, ref: bin };
+    const entity = state.entities.find((e) => e.id === id);
+    if (entity) return { id: entity.id, type: 'entity', x: entity.x, y: entity.y, ref: entity };
+    return null;
+  }
+
+  // Moves focus to the nearest marker in the chosen cardinal direction (Arrow / WASD)
+  function actionMoveFocus(dx, dy) {
+    const targets = getFocusableTargets();
+    if (targets.length === 0) return;
+
+    const current = findFocusTargetById(state.focusedId) || targets[0];
+    let best = null;
+    let bestScore = Infinity;
+
+    // Pass 1: prefer targets inside the natural ~55° directional cone
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (t.id === current.id) continue;
+      const vx = t.x - current.x;
+      const vy = t.y - current.y;
+      const proj = vx * dx + vy * dy;
+      if (proj <= 12) continue;
+      const perp = Math.abs(vx * -dy + vy * dx);
+      if (perp > proj * 1.25) continue;
+      const score = proj + perp * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+
+    // Pass 2: wider fallback if nothing sits inside the primary cone
+    if (!best) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (t.id === current.id) continue;
+        const vx = t.x - current.x;
+        const vy = t.y - current.y;
+        const proj = vx * dx + vy * dy;
+        if (proj <= 12) continue;
+        const perp = Math.abs(vx * -dy + vy * dx);
+        const score = proj + perp * 2.4;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+    }
+
+    // Wrap smoothly if reaching the edge in that direction
+    if (!best) {
+      let wrapScore = -Infinity;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (t.id === current.id) continue;
+        const proj = (current.x - t.x) * dx + (current.y - t.y) * dy;
+        if (proj > wrapScore) {
+          wrapScore = proj;
+          best = t;
+        }
+      }
+    }
+
+    if (best) {
+      state.focusedId = best.id;
+      inputState.lastInputMode = 'keyboard';
+      audio.playFocus();
+      updateCoordReadout();
+      announce(best.label);
+    }
   }
 
   // --- Selection & Bin State Sync ---
@@ -751,10 +885,131 @@
     target.state = 'selected';
     target.wobble = 0.5;
     state.selectedEntityId = target.id;
+    state.focusedId = target.id;
     syncBinStates();
   }
 
-  // --- Dynamic Spawning (post-onboarding only) ---
+  // =========================================================================
+  // --- SHARED ACTION DISPATCHERS (Pointer AND Keyboard map to these!) ---
+  // =========================================================================
+  function actionActivateBin(bin) {
+    if (state.mode !== 'playing' || !bin) return;
+    audio.unlock();
+    state.focusedId = bin.id;
+
+    const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
+    if (!selected) {
+      spawnFloater(bin.position.x, bin.position.y - 26, `${bin.label} bin [${bin.hotkey}]`, '#173026');
+      announce(`${bin.label} bin. Select a pollution hazard first.`);
+      return;
+    }
+
+    if (selected.pairId === bin.id) {
+      completePollutionPair(selected);
+    } else {
+      bin.flash = 0;
+      if (!reducedMotion) state.shake = 0.16;
+      audio.playOops();
+      spawnFloater(bin.position.x, bin.position.y - 28, `Use ${selected.category.toUpperCase()} bin`, '#9e2a2b');
+      announce(`Wrong bin. Use the ${selected.category} bin for ${selected.label}.`);
+    }
+  }
+
+  function actionActivateEntity(target) {
+    if (state.mode !== 'playing' || !target) return;
+    audio.unlock();
+    state.focusedId = target.id;
+
+    // Distinguish cleaned sites from active markers & untouched nature
+    if (target.state === 'completed') {
+      spawnFloater(target.x, target.y - 20, `Cleaned site: ${target.label}`, '#14532d');
+      announce(`Already cleaned: ${target.label}.`);
+      return;
+    }
+
+    if (target.state === 'inactive') {
+      target.wobble = 0.65;
+      spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
+      announce('That hazard is inactive until you complete the first marked pair.');
+      return;
+    }
+
+    if (target.isPollution) {
+      if (target.state === 'idle') {
+        selectEntity(target);
+        audio.playSelect();
+        spawnBurst(target.x, target.y, '#fbbf24', 10, 72);
+        spawnFloater(target.x, target.y - 28, `Selected: ${target.label}`, '#9a3412');
+        if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
+          state.tutorialStep = 'remove';
+          announce('Selected! Press Enter/Space or click again (or press 1 / blue bin) to recycle.', true);
+        } else {
+          announce(`Selected ${target.label}. Match ${target.category} bin.`);
+        }
+        updateHUD();
+        return;
+      }
+
+      if (target.state === 'selected') {
+        completePollutionPair(target);
+        return;
+      }
+    } else {
+      // Untouched natural feature accidentally triggered
+      state.mistakes += 1;
+      state.streak = 0;
+      state.purity = Math.max(0, state.purity - 6);
+      target.wobble = 1;
+      if (!reducedMotion) state.shake = 0.22;
+      state.flashBad = 0.26;
+      clearSelection();
+
+      spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
+      spawnFloater(target.x, target.y - 18, `Untouched nature: ${target.label}`, '#9e2a2b');
+      audio.playOops();
+      updateHUD();
+      announce(`Careful, that is an untouched natural feature: ${target.label}.`);
+    }
+  }
+
+  function actionInteractFocused() {
+    const focused = findFocusTargetById(state.focusedId);
+    if (!focused) return;
+    if (focused.type === 'bin') {
+      actionActivateBin(focused.ref);
+    } else {
+      actionActivateEntity(focused.ref);
+    }
+  }
+
+  function actionInteractAtPoint(wx, wy) {
+    if (state.mode !== 'playing') return;
+    inputState.lastInputMode = 'pointer';
+
+    // 1. Bins first
+    const clickedBin = pickBinAt(wx, wy);
+    if (clickedBin) {
+      actionActivateBin(clickedBin);
+      return;
+    }
+
+    // 2. Any entity (including cleaned sites so pointer gets the same clear feedback!)
+    const target = pickEntityAt(wx, wy, true);
+    if (!target) {
+      audio.unlock();
+      if (isNearStaticObstacle(wx, wy, 4)) {
+        spawnFloater(wx, wy - 10, 'Reserve landmark', '#355246');
+      } else {
+        clearSelection();
+        spawnBurst(wx, wy, isInWater(wx, wy) ? '#d6f4fa' : '#e2efd0', 5, 34);
+      }
+      return;
+    }
+
+    actionActivateEntity(target);
+  }
+
+  // --- Dynamic Spawning ---
   function findOpenSpot(zone, radius) {
     const minX = 68;
     const maxX = WORLD_W - 68;
@@ -854,7 +1109,7 @@
 
   function spawnFloater(x, y, text, color) {
     state.floaters.push({
-      x: Math.max(76, Math.min(WORLD_W - 76, x)),
+      x: Math.max(82, Math.min(WORLD_W - 82, x)),
       y: Math.max(24, Math.min(WORLD_H - 18, y)),
       text,
       color,
@@ -920,6 +1175,13 @@
   }
 
   function updateCoordReadout() {
+    if (inputState.lastInputMode === 'keyboard') {
+      const f = findFocusTargetById(state.focusedId);
+      if (f) {
+        coordReadout.textContent = `${Math.round(f.x)}, ${Math.round(f.y)}`;
+        return;
+      }
+    }
     if (state.pointer.inside) {
       coordReadout.textContent = `${Math.round(state.pointer.x)}, ${Math.round(state.pointer.y)}`;
     } else {
@@ -948,10 +1210,12 @@
     state.mode = 'playing';
     setOverlayVisibility();
     updateHUD();
-    announce('Step 1: Select the marked plastic bottle to identify it. Later hazards stay inactive.', true);
+    updateCoordReadout();
+    announce('Step 1: Select the marked plastic bottle with Enter/Space or click.', true);
   }
 
   function togglePause() {
+    clearHeldInput();
     if (state.mode === 'playing') {
       state.mode = 'paused';
       setOverlayVisibility();
@@ -965,6 +1229,7 @@
   }
 
   function endGame(won) {
+    clearHeldInput();
     state.mode = won ? 'victory' : 'gameover';
     if (state.score > state.bestScore) {
       state.bestScore = state.score;
@@ -1018,10 +1283,10 @@
       : '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
   }
 
-  function pickEntityAt(wx, wy) {
+  function pickEntityAt(wx, wy, includeCompleted = false) {
     for (let i = state.entities.length - 1; i >= 0; i--) {
       const e = state.entities[i];
-      if (e.state === 'completed') continue;
+      if (!includeCompleted && e.state === 'completed') continue;
       if (pointInEntityShape(wx, wy, e, 10)) return e;
     }
     return null;
@@ -1045,7 +1310,6 @@
     }
   }
 
-  // Transition a pollution object + its paired bin cleanly to 'completed'
   function completePollutionPair(target) {
     const bin = state.bins.find((b) => b.id === target.pairId) || state.bins[0];
 
@@ -1111,87 +1375,7 @@
     updateHUD();
   }
 
-  function handleWorldClick(wx, wy) {
-    if (state.mode !== 'playing') return;
-    audio.unlock();
-
-    // 1. Check if player clicked one of the Recycling Bins while an object is selected
-    const clickedBin = pickBinAt(wx, wy);
-    if (clickedBin) {
-      const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
-      if (!selected) {
-        spawnFloater(clickedBin.position.x, clickedBin.position.y - 26, `${clickedBin.label} bin`, '#173026');
-        return;
-      }
-      if (selected.pairId === clickedBin.id) {
-        completePollutionPair(selected);
-      } else {
-        clickedBin.flash = 0;
-        if (!reducedMotion) state.shake = 0.16;
-        audio.playOops();
-        spawnFloater(clickedBin.position.x, clickedBin.position.y - 28, `Use ${selected.category.toUpperCase()} bin`, '#9e2a2b');
-      }
-      return;
-    }
-
-    // 2. Check interactive entities (using their explicit shape geometry)
-    const target = pickEntityAt(wx, wy);
-    if (!target) {
-      if (isNearStaticObstacle(wx, wy, 4)) {
-        spawnFloater(wx, wy - 10, 'Reserve landmark', '#355246');
-      } else {
-        clearSelection();
-        spawnBurst(wx, wy, isInWater(wx, wy) ? '#d6f4fa' : '#e2efd0', 5, 34);
-      }
-      return;
-    }
-
-    if (target.state === 'inactive') {
-      target.wobble = 0.65;
-      spawnFloater(target.x, target.y - 18, 'Wait — clear Step 1 first', '#334155');
-      announce('That hazard is inactive until you complete the first marked pair.');
-      return;
-    }
-
-    if (target.isPollution) {
-      // Idle -> Selected (Step 1 Identify)
-      if (target.state === 'idle') {
-        selectEntity(target);
-        audio.playSelect();
-        spawnBurst(target.x, target.y, '#fbbf24', 10, 72);
-        spawnFloater(target.x, target.y - 28, `Selected: ${target.label}`, '#9a3412');
-        if (state.tutorialStep === 'identify' && target.isTutorialTarget) {
-          state.tutorialStep = 'remove';
-          announce('Selected! Now click it again or click the matching BLUE PLASTIC bin to remove it.', true);
-        }
-        updateHUD();
-        return;
-      }
-
-      // Selected -> Completed (Step 2 Remove)
-      if (target.state === 'selected') {
-        completePollutionPair(target);
-        return;
-      }
-    } else {
-      // Protected wildlife/flora
-      state.mistakes += 1;
-      state.streak = 0;
-      state.purity = Math.max(0, state.purity - 6);
-      target.wobble = 1;
-      if (!reducedMotion) state.shake = 0.22;
-      state.flashBad = 0.26;
-      clearSelection();
-
-      spawnBurst(target.x, target.y, '#ffbf69', 8, 65);
-      spawnFloater(target.x, target.y - 18, `Protected: ${target.label}`, '#9e2a2b');
-      audio.playOops();
-      updateHUD();
-      announce(`Careful, that is a protected ${target.label}.`);
-    }
-  }
-
-  // --- Event Wiring ---
+  // --- Event Wiring (Pointer & Keyboard map to the exact same action* functions!) ---
   startBtn.addEventListener('click', startGame);
   resumeBtn.addEventListener('click', togglePause);
   pauseRestartBtn.addEventListener('click', startGame);
@@ -1206,10 +1390,15 @@
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
     state.pointer.inside = true;
+    inputState.lastInputMode = 'pointer';
     updateCoordReadout();
     if (state.mode === 'playing') {
-      const hit = pickEntityAt(pt.x, pt.y);
-      state.hoveredId = hit && hit.state !== 'inactive' ? hit.id : null;
+      const hitBin = pickBinAt(pt.x, pt.y);
+      const hit = hitBin || pickEntityAt(pt.x, pt.y, true);
+      state.hoveredId = hit && (!hit.state || hit.state !== 'inactive') ? hit.id : null;
+      if (state.hoveredId) {
+        state.focusedId = state.hoveredId;
+      }
     } else {
       state.hoveredId = null;
     }
@@ -1218,17 +1407,23 @@
   canvas.addEventListener('pointerleave', () => {
     state.pointer.inside = false;
     state.hoveredId = null;
+    inputState.pointerDown = false;
     updateCoordReadout();
   });
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
+    inputState.pointerDown = true;
     const pt = clientToLogical(e.clientX, e.clientY);
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
     state.pointer.inside = true;
     updateCoordReadout();
-    handleWorldClick(pt.x, pt.y);
+    actionInteractAtPoint(pt.x, pt.y);
+  });
+
+  window.addEventListener('pointerup', () => {
+    inputState.pointerDown = false;
   });
 
   canvas.addEventListener('contextmenu', (e) => {
@@ -1238,6 +1433,12 @@
   });
 
   window.addEventListener('keydown', (e) => {
+    // Track held keys so blur / visibilitychange can clear them reliably
+    if (e.code) heldKeys.add(e.code);
+
+    // One key press strictly equals one action (never fire repeatedly when held)
+    if (e.repeat) return;
+
     if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
       if (state.mode === 'playing' || state.mode === 'paused') {
         e.preventDefault();
@@ -1245,14 +1446,79 @@
       }
       return;
     }
+
     if (e.key === 'm' || e.key === 'M') {
       toggleMute();
       return;
     }
-    if (e.code === 'Space' && state.mode === 'playing') {
-      if (document.activeElement?.tagName === 'BUTTON') return;
+
+    if (state.mode !== 'playing') return;
+
+    // Don't hijack Enter/Space when focus is on a native HTML button
+    const onButton = document.activeElement?.tagName === 'BUTTON';
+
+    // Focus movement (Arrows / WASD)
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       e.preventDefault();
-      triggerScan(state.pointer.x, state.pointer.y);
+      actionMoveFocus(1, 0);
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      e.preventDefault();
+      actionMoveFocus(-1, 0);
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      actionMoveFocus(0, 1);
+      return;
+    }
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+      e.preventDefault();
+      actionMoveFocus(0, -1);
+      return;
+    }
+
+    // Interact (same exact action as pointer click on focused marker / bin)
+    if ((e.key === 'Enter' || e.code === 'Space') && !onButton) {
+      e.preventDefault();
+      inputState.lastInputMode = 'keyboard';
+      actionInteractFocused();
+      return;
+    }
+
+    // Direct sorting bin hotkeys (1=Plastic, 2=Metal, 3=Toxin — same exact action as clicking that bin!)
+    if (Object.prototype.hasOwnProperty.call(BIN_HOTKEYS, e.key)) {
+      const bin = state.bins.find((b) => b.id === BIN_HOTKEYS[e.key]);
+      if (bin) {
+        e.preventDefault();
+        inputState.lastInputMode = 'keyboard';
+        actionActivateBin(bin);
+      }
+      return;
+    }
+
+    // Scan pulse (F key, mirrors right-click)
+    if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      const target = findFocusTargetById(state.focusedId);
+      triggerScan(target ? target.x : WORLD_W * 0.5, target ? target.y : WORLD_H * 0.5);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code) heldKeys.delete(e.code);
+  });
+
+  window.addEventListener('blur', () => {
+    clearHeldInput();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearHeldInput();
+    } else {
+      lastFrameTime = 0;
     }
   });
 
@@ -1339,7 +1605,6 @@
           }
           drainPerSec += e.drain * (e.kind === 'oil' ? e.growth : 1);
         }
-        // Fade out completed dynamic objects after showing their completed state clearly for 3.6s
         if (e.state === 'completed' && !e.isTutorialTarget && e.id.startsWith('dyn-') && state.time - e.completedAt > 3.6) {
           state.entities.splice(i, 1);
         }
@@ -1663,27 +1928,24 @@
     ctx.restore();
   }
 
-  // Draw the 3 Interactive Sorting Bins with DISTINCT idle / selected / completed states
   function drawSortingStation() {
     ctx.save();
-    // Wooden rack backboard
     ctx.fillStyle = 'rgba(22, 42, 30, 0.2)';
     ctx.beginPath();
     ctx.ellipse(386, 178, 62, 11, 0, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.fillStyle = '#7f5b3c';
     ctx.strokeStyle = '#4a321f';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(326, 126, 120, 22, 6);
+    ctx.roundRect(326, 124, 120, 22, 6);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#f5f0e0';
     ctx.font = '800 8px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('SORTING STATION', 386, 136.5);
+    ctx.fillText('SORTING STATION', 386, 134.5);
     ctx.restore();
 
     const pulse = reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.time * 6.4);
@@ -1694,9 +1956,20 @@
       const hh = b.shape.h * 0.5;
       const isSelected = b.state === 'selected';
       const isCompleted = b.state === 'completed';
+      const isFocused = state.mode === 'playing' && inputState.lastInputMode === 'keyboard' && state.focusedId === b.id;
 
       ctx.save();
       ctx.translate(b.position.x, b.position.y);
+
+      if (isFocused) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.roundRect(-hw - 8, -hh - 10, b.shape.w + 16, b.shape.h + 18, 9);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       if (isSelected) {
         ctx.scale(1.1 + pulse * 0.04, 1.1 + pulse * 0.04);
@@ -1713,7 +1986,6 @@
         ctx.stroke();
       }
 
-      // Bin body
       ctx.fillStyle = b.color;
       ctx.strokeStyle = isSelected ? '#fef08a' : '#101c16';
       ctx.lineWidth = isSelected ? 2.4 : 2;
@@ -1722,7 +1994,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Lid tilts open when selected!
       ctx.save();
       if (isSelected) {
         ctx.translate(-hw, -hh + 2);
@@ -1738,21 +2009,23 @@
       ctx.stroke();
       ctx.restore();
 
-      // Label / completed counter
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 6.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(b.label, 0, 2);
+      ctx.fillText(b.label, 0, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.font = '800 7px system-ui, sans-serif';
+      ctx.fillText(`[${b.hotkey}]`, 0, 10);
 
       if (b.count > 0) {
         ctx.fillStyle = '#14532d';
         ctx.beginPath();
-        ctx.arc(hw - 2, hh - 1, 7.5, 0, Math.PI * 2);
+        ctx.arc(hw - 2, -hh + 2, 7.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.font = '800 8px system-ui, sans-serif';
-        ctx.fillText(String(b.count), hw - 2, hh - 0.5);
+        ctx.fillText(String(b.count), hw - 2, -hh + 2.5);
       }
 
       ctx.restore();
@@ -1930,7 +2203,6 @@
     }
   }
 
-  // Distinct pair sightline whenever any pollution object is 'selected'
   function drawSelectedPairLink() {
     const selected = state.entities.find((e) => e.id === state.selectedEntityId && e.state === 'selected');
     if (!selected) return;
@@ -1954,19 +2226,18 @@
     ctx.restore();
   }
 
-  // First-interaction hint (removed permanently after Step 2 success!)
   function drawTutorialOverlay() {
     if (state.mode !== 'playing' || state.hintRemoved) return;
     const target = state.entities.find((e) => e.id === state.tutorialTargetId);
     if (!target || target.state === 'completed') return;
 
     const pulse = reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.time * 5.2);
-    const hintText = target.state === 'selected' ? 'Click again or blue bin' : 'Click to identify';
+    const hintText = target.state === 'selected' ? 'Enter / Click or [1] Blue Bin' : 'Enter / Click to identify';
     const hx = target.x;
     const hy = target.y - 48 - pulse * 3;
 
     ctx.save();
-    ctx.font = '800 12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '800 11.5px "Segoe UI", system-ui, sans-serif';
     const w = ctx.measureText(hintText).width + 20;
 
     ctx.fillStyle = target.state === 'selected' ? '#1e40af' : '#173026';
@@ -1988,6 +2259,50 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(hintText, hx, hy + 0.5);
+    ctx.restore();
+  }
+
+  // Distinct focus indicator showing status clearly (POLLUTION / CLEAN / NATURE / INACTIVE)
+  function drawKeyboardFocusTag(e) {
+    if (state.mode !== 'playing' || inputState.lastInputMode !== 'keyboard' || state.focusedId !== e.id) {
+      return;
+    }
+    const r = e.radius + 11;
+    const tag = e.state === 'completed'
+      ? 'CLEANED SITE'
+      : e.state === 'inactive'
+        ? 'LOCKED HAZARD'
+        : e.isPollution
+          ? 'POLLUTION'
+          : 'NATURAL';
+    const bg = e.state === 'completed'
+      ? '#14532d'
+      : e.state === 'inactive'
+        ? '#334155'
+        : e.isPollution
+          ? '#991b1b'
+          : '#0f766e';
+
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.8;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = '800 8.5px system-ui, sans-serif';
+    const w = ctx.measureText(tag).width + 12;
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -r - 17, w, 15, 7.5);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, 0, -r - 9.2);
     ctx.restore();
   }
 
@@ -2023,13 +2338,11 @@
     ctx.restore();
   }
 
-  // DISTINCT 'completed' restored mark so removed objects read clearly in the world
   function drawCompletedMarker(e) {
     const bob = e.inWater && !reducedMotion ? Math.sin(state.time * 2.4 + e.driftPhase) * 1.4 : 0;
     ctx.save();
     ctx.translate(e.x, e.y + bob);
 
-    // Clean restored ring
     ctx.strokeStyle = e.inWater ? 'rgba(224, 252, 255, 0.85)' : 'rgba(22, 163, 74, 0.78)';
     ctx.fillStyle = e.inWater ? 'rgba(207, 250, 254, 0.25)' : 'rgba(187, 247, 208, 0.35)';
     ctx.lineWidth = 2.2;
@@ -2038,7 +2351,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Small sprouting leaves or clean wave ripple
     if (e.inWater) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
       ctx.lineWidth = 1.6;
@@ -2053,7 +2365,6 @@
       ctx.fill();
     }
 
-    // Crisp check badge
     ctx.fillStyle = '#14532d';
     ctx.strokeStyle = '#f7f4e9';
     ctx.lineWidth = 1.6;
@@ -2083,6 +2394,7 @@
     ctx.fillText('CLEAN', 0, 25.5);
 
     ctx.restore();
+    drawKeyboardFocusTag(e);
   }
 
   function drawEntity(e) {
@@ -2110,7 +2422,6 @@
       ctx.globalAlpha = 0.42 + 0.58 * e.wakeAnim;
     }
 
-    // High-contrast figure-ground separation halo for ACTIVE usable objects
     if (!isInactive) {
       ctx.fillStyle = isSelected
         ? 'rgba(254, 240, 138, 0.58)'
@@ -2122,13 +2433,11 @@
       ctx.fill();
     }
 
-    // Contact shadow
     ctx.fillStyle = e.inWater ? 'rgba(10, 42, 54, 0.28)' : 'rgba(16, 36, 22, 0.32)';
     ctx.beginPath();
     ctx.ellipse(0, e.kind === 'oil' ? 2 : 12, e.radius * 0.96, e.radius * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle idle hover ring (distinct from selected!)
     if (isHovered && !isSelected) {
       ctx.strokeStyle = '#fffdf2';
       ctx.lineWidth = 3.2;
@@ -2399,7 +2708,6 @@
 
     ctx.restore();
 
-    // State overlays drawn upright (unrotated) for crystal-clear state readability
     if (isInactive) {
       ctx.save();
       ctx.translate(e.x, e.y);
@@ -2420,6 +2728,7 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('INACTIVE', 0, e.radius + 8.5);
       ctx.restore();
+      drawKeyboardFocusTag(e);
       return;
     }
 
@@ -2432,7 +2741,6 @@
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
-      // Corner selection brackets
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 2.6;
       const b = 8;
@@ -2454,7 +2762,6 @@
       ctx.fillText('SELECTED', 0, e.radius + 12);
       ctx.restore();
     } else if (e.isTutorialTarget && state.mode === 'playing' && !state.hintRemoved) {
-      // Gentle beacon ring for the opening idle target
       ctx.save();
       ctx.translate(e.x, e.y + bob);
       ctx.strokeStyle = '#f59e0b';
@@ -2506,6 +2813,8 @@
       }
       ctx.restore();
     }
+
+    drawKeyboardFocusTag(e);
   }
 
   function render() {
@@ -2615,10 +2924,6 @@
 
     window.requestAnimationFrame(gameLoop);
   }
-
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) lastFrameTime = 0;
-  });
 
   // --- Init ---
   function init() {
