@@ -2,34 +2,38 @@
 
 Single-screen 2D HTML5 Canvas nature-reserve game (`960×540` logical playfield, vanilla HTML/CSS/JS, one `requestAnimationFrame` loop).
 
-## Goal & Rules (Level 1)
-- **Two-step teaching flow**:
-  1. **Identify**: Select the marked pollution hazard (`idle → selected`).
-  2. **Remove**: Click it again, click the matching Recycling Bin, or press its bin hotkey (`selected → completed`).
-- **Sorting bins**: `[1]` Blue **PLASTIC** · `[2]` Amber **METAL** · `[3]` Green **TOXIN**.
-- **Inactive hazards**: Downstream hazards remain inactive until the first marked pair (`poll-bottle-1` ↔ `bin-plastic`) is completed.
-- **Win condition**: Identify, remove, and sort all **5** Level 1 pollution hazards.
-- **Failure condition**: Reserve purity reaches **0%** from repeatedly disturbing untouched native wildlife/flora (`-6%` per disturbance).
-- **Controls**: `Arrows`/`WASD` focus · `Enter`/`Space` or Left-Click identify/remove · `1`/`2`/`3` or bin click sort · `F` or Right-Click scan · `P`/`Esc` pause · `R` or **Retry** clean reset · `M` mute.
+## Levels
+- **Level 1 (`LEVEL_CONFIGS[1]`)**: Two-step tutorial (`1. Identify → 2. Remove`) with static reserve obstacles (watchtower, sorting station, signpost, bridge, boulders). Clearing the marked plastic bottle unlocks the remaining 4 hazards (`5` total). Protected wildlife disturbance: `-6%` purity.
+- **Level 2 (`LEVEL_CONFIGS[2]`, `LEVEL2_CONSTRAINTS`)**: Changed Golden Hour layout with twin boardwalk crossings and a fallen mossy log. `6` simultaneously active hazards with **dual simultaneous targets** (`l2-battery-1` ↔ `METAL [2]` and drifting `l2-oil-1` ↔ `TOXIN [3]`), **`6.5s` overlap window**, explicit bin-match rule (`bin-required`), continuous drift precision, and `-8%` nature disturbance penalty.
 
-## Level 1 Fresh-Load Test Record
-Executed against `G0483/game.js` (automated Node VM playthrough stepping the real `requestAnimationFrame` loop).
+## Controls
+- `Arrows` / `WASD`: move spatial focus across markers & bins
+- `Enter` / `Space` or Left-Click: identify / select / remove
+- `1` (Plastic) · `2` (Metal) · `3` (Toxin) or click bin: sort selected hazard
+- `F` or Right-Click: Ranger Scan pulse
+- `P` / `Esc`: pause · `R` / **Retry**: reset current stage · `N`: Next Level (on L1 win) · **Play Again**: restore L1 tutorial · `M`: mute
 
-| Step | Input | Observed Result |
+## L1 → L2 Regression Test Results
+Executed sequentially against `G0483/game.js` in Node VM (stepping the real `requestAnimationFrame` loop).
+
+| Check | Status | Actual Result |
 | --- | --- | --- |
-| Fresh load & Start | Click `#start-btn` | `mode=playing`, `step=identify`, `hintRemoved=false`, `poll-bottle-1=idle`, `oil/barrel/can/bag=inactive`, `goal=0/5`, `score=0` |
-| Incorrect bin | Click `(404, 252)` → Press `[2]` METAL | `reason=wrong-bin`, bottle stays `selected`, `score=0`, `goal=0/5`, feedback: `Wrong bin — use PLASTIC` |
-| Inactive hazard click | Click `(704, 312)` `poll-oil-1` | `reason=inactive-hazard`, oil stays `inactive`, `score=0` |
-| Untouched nature click | Click `(266, 224)` `nature-butterfly` | `reason=protected-nature`, purity `86 → 80`, `mistakes=1`, `streak=0` |
-| Reset via `R` key | Press `[R]` | `mode=playing`, `step=identify`, `hintRemoved=false`, purity `86`, `mistakes=0`, `score=0`, `goal=0/5` |
-| Clear `poll-bottle-1` | Click `(404, 252)` → Press `[1]` | `state=completed`, `goal=1/5`, `score=100`, purity `89`, `hintRemoved=true` (later hazards unlocked) |
-| Clear `poll-oil-1` | Click `(704, 312)` → Press `[3]` | `state=completed`, `goal=2/5`, `score=260`, purity `93`, `hintRemoved=true` |
-| Clear `poll-barrel-1` | Click `(784, 214)` → Press `[3]` | `state=completed`, `goal=3/5`, `score=620`, purity `98`, `hintRemoved=true` |
-| Clear `poll-can-1` | Click `(640, 446)` → Press `[2]` | `state=completed`, `goal=4/5`, `score=840`, purity `100`, `hintRemoved=true` |
-| Clear `poll-bag-1` | Click `(166, 250)` → Press `[1]` | `state=completed`, `goal=5/5`, `score=1230`, purity `100`, `hintRemoved=true` |
-| Victory screen | Automatic check in `update(dt)` | `mode=victory`, title `Reserve Restored!`, accuracy `100%`, reason: `All 5 pollution hazards identified, removed, and sorted in 0:00.` |
-| Retry after win | Click `#restart-btn` | `mode=playing`, `goal=0/5`, `score=0`, `completedIds=[]` |
+| Corner mapping (`0.5×` offset rect) | PASS | `TL(0,0)`, `TR(960,0)`, `BL(0,540)`, `BR(960,540)` |
+| L1 boundaries & invalid cues | PASS | `x=416` miss, `x=415` hit, `[2]` `wrong-bin`, oil `inactive-hazard` |
+| L1 failure condition | PASS | `purity=0%`, `mode=gameover`, `endCallCount=1` |
+| Restart #1 (`R` key on L1 loss) | PASS | `level=1`, `purity=86`, `tutorialStep=identify`, `endCallCount=0` |
+| L1 win (mixed pointer + keyboard) | PASS | `mode=victory`, `cleared=5/5`, `score=1230` |
+| L2 old tactic & overlap expiry | PASS | Re-click blocked (`bin-required`); `7.0s` expiry rolled back `score=0` |
+| L2 failure condition | PASS | `purity=0%`, `mode=gameover`, `level=2` |
+| Restart #2 (`#retry-btn` on L2 loss) | PASS | `level=2`, `purity=82`, `dualTargets` reset (`pairLocked=false`) |
+| L2 near-win & victory | PASS | `5/6` stayed `playing`, `6/6` `victory`, `endCallCount=1` |
+| Restart #3 (`#play-again-btn`) | PASS | Restored L1 tutorial (`purity=86`, `hintRemoved=false`, `completedIds=[]`), `rafStartCount=1`, `rafRegs=197 === steps+1 (197)` |
+| Blur clears held input | PASS | `heldKeys=[]` after `window` `blur` |
 
-## Blockers
-- **None** in core Level 1 rules, controls, HUD, or reset flow. Ready for Level 2.
-- *(Note: Live Chrome visual inspection via the browser verifier requires enabling remote debugging at `chrome://inspect/#remote-debugging`.)*
+## Regressions Fixed Earlier in Suite
+- Prevented `'expired'` dual-target badge from being overwritten back to `'idle'` on the next frame.
+- Rolled back awarded score and reset streak on overlap expiry to prevent score farming.
+- Tightened `actionMoveFocus()` directional cone so `ArrowLeft` selects adjacent horizontal targets cleanly.
+
+## Unrun Checks
+- **Live Chrome visual rendering, pixel contrast, responsive resize across physical viewports, real speaker audio playback, and live DevTools console inspection** — unrun because Chrome remote debugging is not enabled (`DevToolsActivePort` not found; enable at `chrome://inspect/#remote-debugging`).
