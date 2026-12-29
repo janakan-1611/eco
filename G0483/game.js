@@ -809,6 +809,7 @@
   // --- Game State ---
   const state = {
     mode: 'menu', // 'menu' | 'playing' | 'paused' | 'victory' | 'gameover'
+    endCallCount: 0, // Guarantees strictly one result triggers per run
     tutorialStep: 'identify', // 'identify' | 'remove' | 'active'
     hintRemoved: false,
     tutorialTargetId: 'poll-bottle-1',
@@ -894,6 +895,7 @@
     state.levelTotal = blueprint.filter((e) => e.isPollution).length;
     state.pendingAction = null;
     state.completedIds.clear();
+    state.endCallCount = 0;
     state.purity = cfg.startPurity;
     state.score = 0;
     state.cleared = 0;
@@ -960,6 +962,7 @@
       mistakes: state.mistakes,
       streak: state.streak,
       mode: state.mode,
+      endCallCount: state.endCallCount,
       purity: Math.round(state.purity),
       level: state.level,
       levelTotal: state.levelTotal,
@@ -1630,6 +1633,9 @@
   }
 
   function endGame(won, reasonText = '') {
+    // Single-result guard: never fire or overwrite a result screen twice in one run
+    if (state.mode !== 'playing') return;
+    state.endCallCount += 1;
     clearHeldInput();
     state.mode = won ? 'victory' : 'gameover';
     if (state.score > state.bestScore) {
@@ -2146,22 +2152,35 @@
 
     updateHUD();
 
-    // Detect Level 1 & Level 2 success strictly from play state
-    // (In Level 2, BOTH dual simultaneous targets must be locked/satisfied!)
+  // Evaluates every mandatory condition for the active level's final victory check
+  function evaluateFinalOutcome() {
+    if (state.mode !== 'playing') return;
+
+    if (state.purity <= 0) {
+      endGame(false, 'Reserve purity reached 0% after disturbing untouched wildlife and flora.');
+      return;
+    }
+
     const pollutionItems = state.entities.filter((e) => e.isPollution);
     const allHazardsCleaned =
       pollutionItems.length === state.levelTotal &&
       pollutionItems.every((e) => e.state === 'completed');
-    const dualRequirementMet = !state.dualTargets.active || state.dualTargets.pairLocked;
+    const dualTargetsSynced =
+      !state.dualTargets.active ||
+      (state.dualTargets.aState === 'satisfied' &&
+        state.dualTargets.bState === 'satisfied' &&
+        state.dualTargets.pairLocked === true);
+    const noPendingAction = !state.pendingAction;
 
-    if (allHazardsCleaned && dualRequirementMet) {
+    if (allHazardsCleaned && dualTargetsSynced && state.purity > 0 && noPendingAction) {
       endGame(
         true,
         `All ${state.levelTotal} pollution hazards identified, removed, and sorted in ${formatElapsed(state.elapsedSeconds)}.`
       );
-    } else if (state.purity <= 0) {
-      endGame(false, 'Reserve purity reached 0% after disturbing untouched wildlife and flora.');
     }
+  }
+
+  evaluateFinalOutcome();
   }
 
   // --- Rendering Layers ---
